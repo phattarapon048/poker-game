@@ -4,16 +4,21 @@
  */
 
 import { isFirebaseConfigured } from './firebase-config.js';
-import { getLegalActions } from './game-engine.js';
+import { getLegalActions, AUTO_NEXT_HAND_SECONDS } from './game-engine.js';
+import { sound } from './sound.js';
 import {
   generatePlayerId,
   createRoom,
   joinRoom,
   leaveRoom,
+  updateRoomSettings,
+  kickPlayer,
   dealHand,
   resetAllChips,
   rebuyPlayer,
   submitAction,
+  submitTimeoutAction,
+  revealWinnerCards,
   sendChatMessage,
   sendReaction,
   subscribeToRoom
@@ -26,7 +31,9 @@ import {
   showSeatReaction,
   appendChatMessage,
   clearChatMessages,
-  updateChatBadge
+  updateChatBadge,
+  updateTurnTimerDisplay,
+  updateAutoDealDisplay
 } from './ui.js';
 
 const myPlayerId = generatePlayerId();
@@ -39,6 +46,14 @@ let unreadChatCount = 0;
 let chatInitializedAt = 0;
 let lastReactionSentAt = 0;
 let isSubmittingAction = false;
+
+// Live timer & sound tracking state
+let timerInterval = null;
+let lastGameUpdatedAt = 0;
+let lastTurnId = null;
+let lastTickSecond = -1;
+let timeoutSubmittedForDeadline = null;
+let autoDealTriggeredForHand = null;
 
 // =========================================================================
 // Initialization
@@ -62,7 +77,120 @@ function init() {
     document.getElementById('input-room-code').value = roomFromUrl;
   }
 
+  // Sync mute button icon
+  updateSoundButtonUI();
+
   bindEvents();
+  startLiveTicker();
+}
+
+function updateSoundButtonUI() {
+  const btn = document.getElementById('btn-toggle-sound');
+  if (!btn) return;
+  const muted = sound.isMuted();
+  btn.textContent = muted ? '🔇' : '🔊';
+  btn.title = muted ? 'เสียงปิดอยู่ (คลิกเพื่อเปิด)' : 'เสียงเปิดอยู่ (คลิกเพื่อปิด)';
+}
+
+function playGameSounds(game) {
+  if (!game || !game.updatedAt || game.updatedAt === lastGameUpdatedAt) return;
+  const isFirstSnapshot = lastGameUpdatedAt === 0;
+  lastGameUpdatedAt = game.updatedAt;
+  if (isFirstSnapshot) {
+    lastTurnId = game.currentTurnId || null;
+    return;
+  }
+
+  switch (game.lastActionType) {
+    case 'deal':
+      sound.playDeal();
+      break;
+    case 'chip':
+      sound.playChip();
+      break;
+    case 'check':
+      sound.playCheck();
+      break;
+    case 'fold':
+      sound.playFold();
+      break;
+    case 'win':
+      sound.playWin();
+      break;
+  }
+
+  if (game.currentTurnId === myPlayerId && lastTurnId !== myPlayerId && game.phase !== 'showdown') {
+    setTimeout(() => sound.playTurnNotify(), 140);
+  }
+  lastTurnId = game.currentTurnId || null;
+}
+
+/**
+ * 250ms ticker for Turn Countdown Bar, Urgent Tick Sound, Auto-Check/Auto-Fold,
+ * and Auto Next Hand Countdown at Showdown.
+ */
+function startLiveTicker() {
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(async () => {
+    if (!currentRoomCode || !currentRoomState?.game || !currentRoomState?.meta) return;
+    const { meta, players, game } = currentRoomState;
+    const isHost = meta.hostId === myPlayerId;
+
+    // 1. Active Turn Timer
+    if (game.phase !== 'showdown' && game.currentTurnId && game.turnDeadline && game.turnDurationSec > 0) {
+      const remainingSec = updateTurnTimerDisplay(game);
+
+      // Gentle tick sound in last 5 seconds on MY turn
+      if (
+        game.currentTurnId === myPlayerId &&
+        remainingSec !== null &&
+        remainingSec > 0 &&
+        remainingSec <= 5 &&
+        remainingSec !== lastTickSecond
+      ) {
+        lastTickSecond = remainingSec;
+        sound.playTick();
+      } else if (remainingSec > 5) {
+        lastTickSecond = -1;
+      }
+
+      const now = Date.now();
+      const isMyTurnExpired = game.currentTurnId === myPlayerId && now >= game.turnDeadline;
+      const isOtherTurnExpiredForHost =
+        isHost && game.currentTurnId !== myPlayerId && now >= game.turnDeadline + 2500;
+
+      if (
+        (isMyTurnExpired || isOtherTurnExpiredForHost) &&
+        timeoutSubmittedForDeadline !== game.turnDeadline
+      ) {
+        timeoutSubmittedForDeadline = game.turnDeadline;
+        try {
+          await submitTimeoutAction(currentRoomCode, game.currentTurnId);
+        } catch (err) {
+          console.warn('Auto timeout action failed:', err);
+        }
+      }
+    }
+
+    // 2. Auto Next Hand Countdown at Showdown
+    if (game.phase === 'showdown' && game.showdownAt) {
+      const playersWithChips = Object.values(players || {}).filter(p => p && p.chips > 0);
+      if (playersWithChips.length >= 2) {
+        const deadline = game.showdownAt + AUTO_NEXT_HAND_SECONDS * 1000;
+        const remainingSec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        updateAutoDealDisplay(remainingSec);
+
+        if (isHost && remainingSec === 0 && autoDealTriggeredForHand !== game.handNumber) {
+          autoDealTriggeredForHand = game.handNumber;
+          try {
+            await dealHand(currentRoomCode);
+          } catch (err) {
+            console.warn('Auto next hand failed:', err);
+          }
+        }
+      }
+    }
+  }, 250);
 }
 
 function getPlayerNameInput() {
@@ -84,6 +212,11 @@ function enterRoom(roomCode) {
   currentRoomState = null;
   unreadChatCount = 0;
   chatInitializedAt = Date.now() + 800; // avoid counting initial chat history as unread
+  lastGameUpdatedAt = 0;
+  lastTurnId = null;
+  lastTickSecond = -1;
+  timeoutSubmittedForDeadline = null;
+  autoDealTriggeredForHand = null;
   clearChatMessages();
   updateChatBadge(0);
 
@@ -104,6 +237,8 @@ function enterRoom(roomCode) {
       if (state.meta.status === 'playing' && state.game) {
         switchView('game');
         renderGameTable(state, myPlayerId);
+        updateTurnTimerDisplay(state.game);
+        playGameSounds(state.game);
       } else {
         switchView('lobby');
         renderLobby(state, myPlayerId);
@@ -119,6 +254,7 @@ function enterRoom(roomCode) {
     },
     onReaction: reaction => {
       showSeatReaction(reaction.senderId, reaction.type, reaction.content);
+      sound.playReaction();
     }
   });
 }
@@ -241,13 +377,91 @@ function bindEvents() {
     }
   });
 
-  // Next Hand / Rebuy / Reset Chips (Showdown)
+  // Next Hand / Show Cards / Rebuy / Reset Chips (Showdown)
+  document.getElementById('btn-show-cards').addEventListener('click', async () => {
+    if (!currentRoomCode) return;
+    try {
+      await revealWinnerCards(currentRoomCode, myPlayerId);
+      sound.playDeal();
+    } catch (err) {
+      showToast(err.message || 'ไม่สามารถโชว์ไพ่ได้', true);
+    }
+  });
+
   document.getElementById('btn-next-hand').addEventListener('click', async () => {
     if (!currentRoomCode) return;
+    if (currentRoomState?.game) {
+      autoDealTriggeredForHand = currentRoomState.game.handNumber;
+    }
     try {
       await dealHand(currentRoomCode);
     } catch (err) {
       showToast(err.message || 'ไม่สามารถแจกไพ่รอบถัดไปได้', true);
+    }
+  });
+
+  // Host Room Settings in Lobby
+  document.getElementById('select-starting-chips').addEventListener('change', async e => {
+    if (!currentRoomCode) return;
+    try {
+      await updateRoomSettings(currentRoomCode, { startingChips: Number(e.target.value) });
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  document.getElementById('select-blinds').addEventListener('change', async e => {
+    if (!currentRoomCode) return;
+    const [sb, bb] = e.target.value.split(',').map(Number);
+    try {
+      await updateRoomSettings(currentRoomCode, { smallBlind: sb, bigBlind: bb });
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  document.getElementById('select-turn-time').addEventListener('change', async e => {
+    if (!currentRoomCode) return;
+    try {
+      await updateRoomSettings(currentRoomCode, { turnDurationSec: Number(e.target.value) });
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // Host Kick Offline Player in Lobby
+  document.getElementById('lobby-player-list').addEventListener('click', async e => {
+    const btn = e.target.closest('.btn-kick');
+    if (!btn || !currentRoomCode) return;
+    const targetId = btn.dataset.kickId;
+    if (!targetId) return;
+    try {
+      await kickPlayer(currentRoomCode, targetId);
+      showToast('เตะผู้เล่นที่หลุดออกจากห้องแล้ว');
+    } catch (err) {
+      showToast(err.message || 'ไม่สามารถเตะผู้เล่นได้', true);
+    }
+  });
+
+  // Sound Mute/Unmute Toggle
+  document.getElementById('btn-toggle-sound').addEventListener('click', () => {
+    sound.toggleMute();
+    updateSoundButtonUI();
+  });
+
+  // Hand Rankings Cheat Sheet Modal
+  const rankingsModal = document.getElementById('rankings-modal');
+  const closeRankings = () => rankingsModal.classList.add('hidden');
+  document.getElementById('btn-open-rankings').addEventListener('click', () => {
+    rankingsModal.classList.remove('hidden');
+  });
+  document.getElementById('btn-close-rankings').addEventListener('click', closeRankings);
+  rankingsModal.addEventListener('click', e => {
+    if (e.target === rankingsModal) closeRankings();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !rankingsModal.classList.contains('hidden')) {
+      closeRankings();
     }
   });
 

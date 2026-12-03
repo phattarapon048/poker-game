@@ -93,8 +93,38 @@
 
         <div class="lobby-info-bar">
           <span>👥 ผู้เล่น: <strong id="lobby-player-count">0/6</strong></span>
-          <span>🪙 ชิปเริ่มต้น: <strong>1,000</strong></span>
-          <span>🎯 Blinds: <strong>10 / 20</strong></span>
+          <span>🪙 ชิปเริ่มต้น: <strong id="lobby-starting-chips">1,000</strong></span>
+          <span>🎯 Blinds: <strong id="lobby-blinds">10 / 20</strong></span>
+          <span>⏱️ เวลา/เทิร์น: <strong id="lobby-turn-time">30 วิ</strong></span>
+        </div>
+
+        <!-- Host Room Settings -->
+        <div id="lobby-settings" class="lobby-settings hidden">
+          <div class="setting-item">
+            <label for="select-starting-chips">ชิปเริ่มต้น</label>
+            <select id="select-starting-chips">
+              <option value="1000">1,000 ชิป</option>
+              <option value="2000">2,000 ชิป</option>
+              <option value="5000">5,000 ชิป</option>
+            </select>
+          </div>
+          <div class="setting-item">
+            <label for="select-blinds">Blinds (SB/BB)</label>
+            <select id="select-blinds">
+              <option value="10,20">10 / 20</option>
+              <option value="25,50">25 / 50</option>
+              <option value="50,100">50 / 100</option>
+            </select>
+          </div>
+          <div class="setting-item">
+            <label for="select-turn-time">เวลาต่อเทิร์น</label>
+            <select id="select-turn-time">
+              <option value="15">15 วินาที</option>
+              <option value="30" selected>30 วินาที</option>
+              <option value="45">45 วินาที</option>
+              <option value="0">ไม่จำกัด</option>
+            </select>
+          </div>
         </div>
 
         <ul id="lobby-player-list" class="player-list"></ul>
@@ -125,6 +155,8 @@
         <span id="game-hand-info" class="hand-info">ตาที่ 1 • Blinds 10/20</span>
       </div>
       <div class="topbar-right">
+        <button id="btn-toggle-sound" class="pill-btn" title="เปิด/ปิดเสียงเอฟเฟกต์" aria-label="เปิดปิดเสียง">🔊</button>
+        <button id="btn-open-rankings" class="pill-btn" title="คู่มืออันดับไพ่โป๊กเกอร์" aria-label="อันดับไพ่">📖 <span class="hide-xs">อันดับไพ่</span></button>
         <button class="pill-btn btn-toggle-chat" aria-label="เปิดปิดแชท">
           💬 <span class="hide-xs">แชท</span>
           <span class="chat-badge hidden">0</span>
@@ -154,8 +186,10 @@
 
             <!-- Showdown / Next Hand Controls -->
             <div id="showdown-controls" class="showdown-controls hidden">
-              <button id="btn-next-hand" class="btn btn-primary btn-sm hidden">🃏 แจกไพ่รอบถัดไป</button>
-              <button id="btn-rebuy" class="btn btn-gold btn-sm hidden">🪙 เติมชิปฟรี 1,000</button>
+              <span id="auto-deal-countdown" class="auto-deal-pill hidden"></span>
+              <button id="btn-show-cards" class="btn btn-gold btn-sm hidden">👁️ โชว์ไพ่ขิงเพื่อน</button>
+              <button id="btn-next-hand" class="btn btn-primary btn-sm hidden">🃏 แจกไพ่ทันที</button>
+              <button id="btn-rebuy" class="btn btn-gold btn-sm hidden">🪙 เติมชิปฟรี</button>
               <button id="btn-reset-chips" class="btn btn-ghost btn-sm hidden">🔄 รีเซ็ตชิปทุกคน</button>
             </div>
           </div>
@@ -255,6 +289,30 @@
     </form>
   </aside>
   <div id="chat-backdrop" class="chat-backdrop hidden"></div>
+
+  <!-- =========================================================
+       HAND RANKINGS CHEAT SHEET MODAL
+       ========================================================= -->
+  <div id="rankings-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="อันดับไพ่โป๊กเกอร์">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>📖 อันดับไพ่ Texas Hold'em (ใหญ่ → เล็ก)</h3>
+        <button id="btn-close-rankings" class="btn-icon" aria-label="ปิด">✕</button>
+      </div>
+      <ol class="rankings-list">
+        <li><div><strong>1. Royal Flush (รอยัลฟลัช)</strong><small>10 J Q K A ดอกเดียวกัน</small></div><span class="rank-sample red">10♥ J♥ Q♥ K♥ A♥</span></li>
+        <li><div><strong>2. Straight Flush (สเตรทฟลัช)</strong><small>เรียง 5 ใบ ดอกเดียวกัน</small></div><span class="rank-sample">5♠ 6♠ 7♠ 8♠ 9♠</span></li>
+        <li><div><strong>3. Four of a Kind (โฟร์การ์ด)</strong><small>เลขเหมือนกัน 4 ใบ</small></div><span class="rank-sample">A♠ A♥ A♦ A♣ K♠</span></li>
+        <li><div><strong>4. Full House (ฟูลเฮาส์)</strong><small>ตอง 3 ใบ + คู่ 2 ใบ</small></div><span class="rank-sample">K♠ K♥ K♦ 9♣ 9♠</span></li>
+        <li><div><strong>5. Flush (ฟลัช)</strong><small>ดอกเดียวกัน 5 ใบ (ไม่เรียง)</small></div><span class="rank-sample red">2♦ 5♦ 8♦ J♦ A♦</span></li>
+        <li><div><strong>6. Straight (สเตรท)</strong><small>เลขเรียงกัน 5 ใบ (ต่างดอก)</small></div><span class="rank-sample">4♣ 5♦ 6♥ 7♠ 8♣</span></li>
+        <li><div><strong>7. Three of a Kind (ตอง)</strong><small>เลขเหมือนกัน 3 ใบ</small></div><span class="rank-sample">Q♠ Q♥ Q♦ 7♣ 2♠</span></li>
+        <li><div><strong>8. Two Pair (สองคู่)</strong><small>ไพ่คู่ 2 ชุด</small></div><span class="rank-sample">J♠ J♥ 8♦ 8♣ A♠</span></li>
+        <li><div><strong>9. One Pair (หนึ่งคู่)</strong><small>ไพ่เลขเหมือนกัน 2 ใบ</small></div><span class="rank-sample">10♠ 10♦ A♥ 6♣ 3♠</span></li>
+        <li><div><strong>10. High Card (ไพ่สูง)</strong><small>ไม่มีชุด วัดใบที่ใหญ่ที่สุด</small></div><span class="rank-sample">A♠ J♦ 9♣ 6♥ 2♠</span></li>
+      </ol>
+    </div>
+  </div>
 
   <script type="module" src="js/app.js"></script>
 </body>

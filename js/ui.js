@@ -75,7 +75,30 @@ export function renderLobby(roomState, myPlayerId) {
   const { meta, players } = roomState;
   if (!meta) return;
 
+  const isHost = meta.hostId === myPlayerId;
+  const startingChips = meta.startingChips || 1000;
+  const sb = meta.smallBlind || 10;
+  const bb = meta.bigBlind || 20;
+  const turnSec = typeof meta.turnDurationSec === 'number' ? meta.turnDurationSec : 30;
+
   document.getElementById('lobby-room-code').textContent = meta.code;
+  document.getElementById('lobby-starting-chips').textContent = startingChips.toLocaleString();
+  document.getElementById('lobby-blinds').textContent = `${sb} / ${bb}`;
+  document.getElementById('lobby-turn-time').textContent = turnSec > 0 ? `${turnSec} วิ` : 'ไม่จำกัด';
+
+  // Host Room Settings Panel
+  const settingsPanel = document.getElementById('lobby-settings');
+  if (isHost) {
+    settingsPanel.classList.remove('hidden');
+    const chipsSel = document.getElementById('select-starting-chips');
+    const blindsSel = document.getElementById('select-blinds');
+    const turnSel = document.getElementById('select-turn-time');
+    if (document.activeElement !== chipsSel) chipsSel.value = String(startingChips);
+    if (document.activeElement !== blindsSel) blindsSel.value = `${sb},${bb}`;
+    if (document.activeElement !== turnSel) turnSel.value = String(turnSec);
+  } else {
+    settingsPanel.classList.add('hidden');
+  }
 
   const list = Object.values(players || {}).sort((a, b) => a.seatIndex - b.seatIndex);
   document.getElementById('lobby-player-count').textContent = `${list.length}/${MAX_PLAYERS}`;
@@ -83,24 +106,31 @@ export function renderLobby(roomState, myPlayerId) {
   const ul = document.getElementById('lobby-player-list');
   ul.innerHTML = list
     .map(p => {
-      const isHost = p.id === meta.hostId;
+      const pIsHost = p.id === meta.hostId;
       const isMe = p.id === myPlayerId;
-      const onlineClass = p.connected === false ? ' offline' : '';
+      const isOffline = p.connected === false;
+      const onlineClass = isOffline ? ' offline' : '';
+      const kickBtn =
+        isHost && !isMe && isOffline
+          ? `<button class="btn-kick" data-kick-id="${escapeHtml(p.id)}" title="เตะผู้เล่นที่หลุดออก">เตะออก</button>`
+          : '';
       return `
         <li class="player-list-item">
           <div class="player-list-left">
             <span class="status-dot${onlineClass}"></span>
             <strong>${escapeHtml(p.name)}</strong>
-            ${isHost ? '<span class="host-tag">👑 Host</span>' : ''}
+            ${pIsHost ? '<span class="host-tag">👑 Host</span>' : ''}
             ${isMe ? '<span class="me-tag">คุณ</span>' : ''}
           </div>
-          <span class="seat-chips">🪙 ${p.chips.toLocaleString()}</span>
+          <div class="player-list-right">
+            <span class="seat-chips">🪙 ${p.chips.toLocaleString()}</span>
+            ${kickBtn}
+          </div>
         </li>
       `;
     })
     .join('');
 
-  const isHost = meta.hostId === myPlayerId;
   const startBtn = document.getElementById('btn-start-game');
   const waitMsg = document.getElementById('lobby-wait-msg');
 
@@ -184,22 +214,39 @@ export function renderGameTable(roomState, myPlayerId) {
     banner.textContent = logs.length > 0 ? logs[logs.length - 1] : 'กำลังเล่น...';
   }
 
-  // Showdown Controls (Next Hand / Rebuy / Reset Chips)
+  // Showdown Controls (Show Cards / Next Hand / Rebuy / Reset Chips)
   const showdownControls = document.getElementById('showdown-controls');
+  const showCardsBtn = document.getElementById('btn-show-cards');
   const nextHandBtn = document.getElementById('btn-next-hand');
   const rebuyBtn = document.getElementById('btn-rebuy');
   const resetBtn = document.getElementById('btn-reset-chips');
+  const autoDealPill = document.getElementById('auto-deal-countdown');
 
   if (game.phase === 'showdown') {
     showdownControls.classList.remove('hidden');
     const myRoomPlayer = players?.[myPlayerId];
     const playersWithChips = Object.values(players || {}).filter(p => p && p.chips > 0);
+    const startingChips = meta.startingChips || 1000;
 
-    // Busted player can rebuy 1,000 chips
+    // Show Cards button ("โชว์ไพ่ขิงเพื่อน") for winner by fold
+    if (game.wonByFold && !game.revealedByWinner && winnerIds.has(myPlayerId)) {
+      showCardsBtn.classList.remove('hidden');
+    } else {
+      showCardsBtn.classList.add('hidden');
+    }
+
+    // Busted player can rebuy startingChips
     if (myRoomPlayer && myRoomPlayer.chips <= 0) {
+      rebuyBtn.textContent = `🪙 เติมชิปฟรี ${startingChips.toLocaleString()}`;
       rebuyBtn.classList.remove('hidden');
     } else {
       rebuyBtn.classList.add('hidden');
+    }
+
+    if (playersWithChips.length >= 2) {
+      autoDealPill.classList.remove('hidden');
+    } else {
+      autoDealPill.classList.add('hidden');
     }
 
     if (isHost) {
@@ -216,6 +263,8 @@ export function renderGameTable(roomState, myPlayerId) {
     }
   } else {
     showdownControls.classList.add('hidden');
+    autoDealPill.classList.add('hidden');
+    showCardsBtn.classList.add('hidden');
   }
 
   // Determine local player's seatIndex so local player is always rendered at pos-0 (bottom center)
@@ -276,10 +325,13 @@ export function renderGameTable(roomState, myPlayerId) {
       .filter(Boolean)
       .join(' ');
 
-    // Hole cards visibility
+    // Hole cards visibility (show own, showdown non-folded, or winner who clicked "โชว์ไพ่ขิงเพื่อน")
     let cardsHtml = '';
     if (gp && gp.holeCards && gp.holeCards.length === 2) {
-      const reveal = isMe || (game.phase === 'showdown' && !game.wonByFold && !gp.folded);
+      const reveal =
+        isMe ||
+        (game.phase === 'showdown' && !game.wonByFold && !gp.folded) ||
+        (game.phase === 'showdown' && game.wonByFold && game.revealedByWinner && isWinner);
       cardsHtml = `
         <div class="seat-cards-row">
           ${gp.holeCards
@@ -320,6 +372,16 @@ export function renderGameTable(roomState, myPlayerId) {
         ? `<div class="seat-bet-pill">🪙 ${gp.currentBet.toLocaleString()}</div>`
         : '';
 
+    const timerHtml =
+      isTurn && game.turnDeadline && game.turnDurationSec > 0
+        ? `
+          <div class="seat-timer-wrap" data-timer-seat="${pos}">
+            <div class="seat-timer-track"><div class="seat-timer-fill"></div></div>
+            <span class="seat-timer-text">${game.turnDurationSec}s</span>
+          </div>
+        `
+        : '';
+
     content.innerHTML = `
       ${cardsHtml}
       <div class="seat-card">
@@ -330,6 +392,7 @@ export function renderGameTable(roomState, myPlayerId) {
         </div>
         <div class="seat-chips">🪙 ${data.chips.toLocaleString()}</div>
         ${tagHtml}
+        ${timerHtml}
       </div>
       ${betPill}
     `;
@@ -483,4 +546,42 @@ export function updateChatBadge(unreadCount) {
       badge.classList.add('hidden');
     }
   });
+}
+
+/**
+ * Smoothly update the active player's countdown bar & text without re-rendering the table.
+ */
+export function updateTurnTimerDisplay(game) {
+  const wrap = document.querySelector('.seat-timer-wrap');
+  if (!wrap || !game || !game.turnDeadline || !game.turnDurationSec) return null;
+
+  const remainingMs = Math.max(0, game.turnDeadline - Date.now());
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const pct = Math.max(0, Math.min(100, (remainingMs / (game.turnDurationSec * 1000)) * 100));
+  const isUrgent = remainingSec <= 5;
+
+  const fill = wrap.querySelector('.seat-timer-fill');
+  const text = wrap.querySelector('.seat-timer-text');
+  if (fill) {
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle('urgent', isUrgent);
+  }
+  if (text) {
+    text.textContent = `${remainingSec}s`;
+    text.classList.toggle('urgent', isUrgent);
+  }
+  return remainingSec;
+}
+
+/**
+ * Update Auto Next Hand countdown text at Showdown.
+ */
+export function updateAutoDealDisplay(remainingSec) {
+  const pill = document.getElementById('auto-deal-countdown');
+  if (!pill) return;
+  if (remainingSec > 0) {
+    pill.textContent = `⏳ แจกตาต่อไปใน ${remainingSec} วิ`;
+  } else {
+    pill.textContent = '🃏 กำลังแจกไพ่...';
+  }
 }

@@ -25,8 +25,10 @@ import {
   MAX_PLAYERS,
   DEFAULT_SMALL_BLIND,
   DEFAULT_BIG_BLIND,
+  DEFAULT_TURN_SECONDS,
   startNewHand,
   applyPlayerAction,
+  applyTimeoutAction,
   foldPlayerIfInHand
 } from './game-engine.js';
 
@@ -78,8 +80,10 @@ export async function createRoom(playerId, playerName) {
       code,
       hostId: playerId,
       status: 'lobby',
+      startingChips: STARTING_CHIPS,
       smallBlind: DEFAULT_SMALL_BLIND,
       bigBlind: DEFAULT_BIG_BLIND,
+      turnDurationSec: DEFAULT_TURN_SECONDS,
       createdAt: Date.now()
     },
     players: {
@@ -137,11 +141,12 @@ export async function joinRoom(roomCode, playerId, playerName) {
     throw new Error('ไม่มีที่นั่งว่างในห้องนี้');
   }
 
+  const startingChips = room.meta?.startingChips || STARTING_CHIPS;
   await set(ref(db, `rooms/${code}/players/${playerId}`), {
     id: playerId,
     name: cleanName,
     seatIndex,
-    chips: STARTING_CHIPS,
+    chips: startingChips,
     connected: true,
     joinedAt: Date.now()
   });
@@ -206,6 +211,43 @@ async function syncPlayerChipsFromGame(roomCode, game) {
 }
 
 /**
+ * Host updates room settings while in Lobby (startingChips, blinds, turnDurationSec).
+ */
+export async function updateRoomSettings(roomCode, { startingChips, smallBlind, bigBlind, turnDurationSec }) {
+  assertFirebase();
+  const updates = {};
+  if (typeof startingChips === 'number') {
+    updates[`rooms/${roomCode}/meta/startingChips`] = startingChips;
+    const snap = await get(ref(db, `rooms/${roomCode}/players`));
+    if (snap.exists()) {
+      for (const pid of Object.keys(snap.val())) {
+        updates[`rooms/${roomCode}/players/${pid}/chips`] = startingChips;
+      }
+    }
+  }
+  if (typeof smallBlind === 'number') {
+    updates[`rooms/${roomCode}/meta/smallBlind`] = smallBlind;
+  }
+  if (typeof bigBlind === 'number') {
+    updates[`rooms/${roomCode}/meta/bigBlind`] = bigBlind;
+  }
+  if (typeof turnDurationSec === 'number') {
+    updates[`rooms/${roomCode}/meta/turnDurationSec`] = turnDurationSec;
+  }
+  if (Object.keys(updates).length > 0) {
+    await update(ref(db), updates);
+  }
+}
+
+/**
+ * Host kicks an offline/AFK player from the room.
+ */
+export async function kickPlayer(roomCode, targetPlayerId) {
+  assertFirebase();
+  await leaveRoom(roomCode, targetPlayerId);
+}
+
+/**
  * Host starts the game or deals the next hand.
  */
 export async function dealHand(roomCode) {
@@ -217,7 +259,11 @@ export async function dealHand(roomCode) {
   const players = room.players || {};
   const newGame = startNewHand(players, room.game || null, {
     smallBlind: room.meta?.smallBlind || DEFAULT_SMALL_BLIND,
-    bigBlind: room.meta?.bigBlind || DEFAULT_BIG_BLIND
+    bigBlind: room.meta?.bigBlind || DEFAULT_BIG_BLIND,
+    turnDurationSec:
+      typeof room.meta?.turnDurationSec === 'number'
+        ? room.meta.turnDurationSec
+        : DEFAULT_TURN_SECONDS
   });
 
   const updates = {
@@ -232,27 +278,31 @@ export async function dealHand(roomCode) {
 }
 
 /**
- * Reset all players' chips to 1,000 and start fresh (when someone is busted or host wants rematch).
+ * Reset all players' chips to room's startingChips and start fresh.
  */
 export async function resetAllChips(roomCode) {
   assertFirebase();
-  const snap = await get(ref(db, `rooms/${roomCode}/players`));
-  if (!snap.exists()) return;
-  const players = snap.val();
+  const roomSnap = await get(ref(db, `rooms/${roomCode}`));
+  if (!roomSnap.exists()) return;
+  const room = roomSnap.val();
+  const players = room.players || {};
+  const startingChips = room.meta?.startingChips || STARTING_CHIPS;
   const updates = {};
   for (const pid of Object.keys(players)) {
-    updates[`rooms/${roomCode}/players/${pid}/chips`] = STARTING_CHIPS;
+    updates[`rooms/${roomCode}/players/${pid}/chips`] = startingChips;
   }
   await update(ref(db), updates);
 }
 
 /**
- * Rebuy 1,000 chips for a single busted player.
+ * Rebuy startingChips for a single busted player.
  */
 export async function rebuyPlayer(roomCode, playerId) {
   assertFirebase();
+  const metaSnap = await get(ref(db, `rooms/${roomCode}/meta/startingChips`));
+  const startingChips = metaSnap.exists() ? metaSnap.val() : STARTING_CHIPS;
   await update(ref(db, `rooms/${roomCode}/players/${playerId}`), {
-    chips: STARTING_CHIPS
+    chips: startingChips
   });
 }
 
@@ -282,6 +332,54 @@ export async function submitAction(roomCode, playerId, action, targetTotalBet = 
   if (finalGame) {
     await syncPlayerChipsFromGame(roomCode, finalGame);
   }
+}
+
+/**
+ * Atomically apply Auto-Check / Auto-Fold when a player's turn timer expires.
+ */
+export async function submitTimeoutAction(roomCode, expectedTurnId) {
+  assertFirebase();
+  const gameRef = ref(db, `rooms/${roomCode}/game`);
+  let finalGame = null;
+
+  await runTransaction(gameRef, currentGame => {
+    if (!currentGame || currentGame.phase === 'showdown') return undefined;
+    if (currentGame.currentTurnId !== expectedTurnId) return undefined;
+    if (!currentGame.turnDeadline || Date.now() < currentGame.turnDeadline - 400) {
+      return undefined;
+    }
+    const next = applyTimeoutAction(currentGame, expectedTurnId);
+    finalGame = next;
+    return next;
+  });
+
+  if (finalGame) {
+    await syncPlayerChipsFromGame(roomCode, finalGame);
+  }
+}
+
+/**
+ * Winner reveals their hole cards after winning by fold ("โชว์ไพ่ขิงเพื่อน").
+ */
+export async function revealWinnerCards(roomCode, playerId) {
+  assertFirebase();
+  const gameRef = ref(db, `rooms/${roomCode}/game`);
+  await runTransaction(gameRef, currentGame => {
+    if (!currentGame || currentGame.phase !== 'showdown' || !currentGame.wonByFold) {
+      return undefined;
+    }
+    const isWinner = (currentGame.winners || []).some(w => w.playerId === playerId);
+    if (!isWinner || currentGame.revealedByWinner) return undefined;
+
+    const winnerName = currentGame.playerStates?.[playerId]?.name || 'ผู้ชนะ';
+    const log = [...(currentGame.actionLog || []), `👁️ ${winnerName} โชว์ไพ่ขิงเพื่อน!`].slice(-6);
+    return {
+      ...currentGame,
+      revealedByWinner: true,
+      actionLog: log,
+      updatedAt: Date.now()
+    };
+  });
 }
 
 /**

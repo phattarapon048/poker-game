@@ -8,6 +8,8 @@ import { RANKS, SUITS, evaluateBestHand } from './hand-evaluator.js';
 export const STARTING_CHIPS = 1000;
 export const DEFAULT_SMALL_BLIND = 10;
 export const DEFAULT_BIG_BLIND = 20;
+export const DEFAULT_TURN_SECONDS = 30;
+export const AUTO_NEXT_HAND_SECONDS = 7;
 export const MAX_PLAYERS = 6;
 export const MIN_PLAYERS = 2;
 
@@ -76,6 +78,10 @@ function findNextPlayerId(game, startIdx, predicate) {
 export function startNewHand(playersMap, prevGame = null, options = {}) {
   const smallBlind = options.smallBlind || DEFAULT_SMALL_BLIND;
   const bigBlind = options.bigBlind || DEFAULT_BIG_BLIND;
+  const turnDurationSec =
+    typeof options.turnDurationSec === 'number'
+      ? options.turnDurationSec
+      : DEFAULT_TURN_SECONDS;
 
   const eligiblePlayers = Object.values(playersMap || {})
     .filter(p => p && p.chips > 0)
@@ -142,6 +148,9 @@ export function startNewHand(playersMap, prevGame = null, options = {}) {
     phase: 'preflop',
     smallBlind,
     bigBlind,
+    turnDurationSec,
+    turnDeadline: null,
+    showdownAt: null,
     deck,
     communityCards: [],
     dealerSeat: eligiblePlayers[dealerIdx].seatIndex,
@@ -155,6 +164,8 @@ export function startNewHand(playersMap, prevGame = null, options = {}) {
     currentTurnId: null,
     winners: [],
     wonByFold: false,
+    revealedByWinner: false,
+    lastActionType: 'deal',
     actionLog: [`เริ่มตาที่ ${(prevGame?.handNumber || 0) + 1} • Blinds ${smallBlind}/${bigBlind}`],
     updatedAt: Date.now()
   };
@@ -166,6 +177,8 @@ export function startNewHand(playersMap, prevGame = null, options = {}) {
     runOutToShowdown(game);
   } else {
     game.currentTurnId = findNextPlayerId(game, bbIdx, ps => !ps.folded && !ps.allIn);
+    game.turnDeadline =
+      turnDurationSec > 0 ? Date.now() + turnDurationSec * 1000 : null;
   }
 
   return game;
@@ -236,6 +249,7 @@ export function applyPlayerAction(prevGame, playerId, action, targetTotalBet = 0
     p.folded = true;
     p.hasActed = true;
     p.lastAction = 'หมอบ';
+    game.lastActionType = 'fold';
     pushLog(game, `${p.name} หมอบ (Fold)`);
   } else if (action === 'check') {
     if (toCall > 0) {
@@ -243,6 +257,7 @@ export function applyPlayerAction(prevGame, playerId, action, targetTotalBet = 0
     }
     p.hasActed = true;
     p.lastAction = 'เช็ค';
+    game.lastActionType = 'check';
     pushLog(game, `${p.name} เช็ค (Check)`);
   } else if (action === 'call') {
     const added = Math.min(p.chips, toCall);
@@ -251,6 +266,7 @@ export function applyPlayerAction(prevGame, playerId, action, targetTotalBet = 0
     p.totalContribution += added;
     game.pot += added;
     p.hasActed = true;
+    game.lastActionType = 'chip';
     if (p.chips === 0) {
       p.allIn = true;
       p.lastAction = `All-in (${p.currentBet})`;
@@ -268,6 +284,7 @@ export function applyPlayerAction(prevGame, playerId, action, targetTotalBet = 0
     game.pot += added;
     p.allIn = true;
     p.hasActed = true;
+    game.lastActionType = 'chip';
 
     if (newTotal > game.currentBet) {
       const raiseDiff = newTotal - game.currentBet;
@@ -302,6 +319,7 @@ export function applyPlayerAction(prevGame, playerId, action, targetTotalBet = 0
     p.totalContribution += added;
     game.pot += added;
     p.hasActed = true;
+    game.lastActionType = 'chip';
 
     if (desired > game.currentBet) {
       const raiseDiff = desired - game.currentBet;
@@ -352,7 +370,11 @@ function advanceGameState(game, lastActorId) {
     winner.chips += wonAmount;
     game.phase = 'showdown';
     game.currentTurnId = null;
+    game.turnDeadline = null;
+    game.showdownAt = Date.now();
     game.wonByFold = true;
+    game.revealedByWinner = false;
+    game.lastActionType = 'win';
     game.winners = [
       {
         playerId: winnerId,
@@ -377,6 +399,8 @@ function advanceGameState(game, lastActorId) {
   if (!roundComplete) {
     const lastIdx = game.turnOrder.indexOf(lastActorId);
     game.currentTurnId = findNextPlayerId(game, lastIdx, ps => !ps.folded && !ps.allIn);
+    game.turnDeadline =
+      game.turnDurationSec > 0 ? Date.now() + game.turnDurationSec * 1000 : null;
     return;
   }
 
@@ -430,6 +454,9 @@ function dealNextStreet(game) {
   );
   const startIdx = dealerIdx !== -1 ? dealerIdx : 0;
   game.currentTurnId = findNextPlayerId(game, startIdx, ps => !ps.folded && !ps.allIn);
+  game.turnDeadline =
+    game.turnDurationSec > 0 ? Date.now() + game.turnDurationSec * 1000 : null;
+  game.lastActionType = 'deal';
 }
 
 function runOutToShowdown(game) {
@@ -532,13 +559,39 @@ export function resolveShowdown(game) {
 
   game.phase = 'showdown';
   game.currentTurnId = null;
+  game.turnDeadline = null;
+  game.showdownAt = Date.now();
   game.wonByFold = false;
+  game.lastActionType = 'win';
   game.winners = winnersList;
 
   const summary = winnersList
     .map(w => `${w.name} (+${w.amount} ชิป • ${w.handNameTh})`)
     .join(', ');
   pushLog(game, `🏆 Showdown! ผู้ชนะ: ${summary}`);
+}
+
+/**
+ * Apply automatic Check (if allowed) or Fold when a player's turn timer expires.
+ */
+export function applyTimeoutAction(prevGame, expectedTurnId) {
+  if (!prevGame || prevGame.phase === 'showdown') return prevGame;
+  if (prevGame.currentTurnId !== expectedTurnId) return prevGame;
+  const p = prevGame.playerStates?.[expectedTurnId];
+  if (!p || p.folded || p.allIn) return prevGame;
+
+  const toCall = Math.max(0, prevGame.currentBet - p.currentBet);
+  const autoAction = toCall === 0 ? 'check' : 'fold';
+  const next = applyPlayerAction(prevGame, expectedTurnId, autoAction);
+  if (next.playerStates?.[expectedTurnId]) {
+    next.playerStates[expectedTurnId].lastAction =
+      autoAction === 'check' ? 'หมดเวลา (เช็ค)' : 'หมดเวลา (หมอบ)';
+  }
+  pushLog(
+    next,
+    `⏱️ ${p.name} หมดเวลา — ${autoAction === 'check' ? 'เช็คอัตโนมัติ' : 'หมอบอัตโนมัติ'}`
+  );
+  return next;
 }
 
 /**
