@@ -483,7 +483,7 @@ input:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 26px 20px 18px;
+  padding: 38px 24px 32px;
   position: relative;
   min-height: 0;
 }
@@ -491,7 +491,7 @@ input:focus {
 .poker-table {
   position: relative;
   width: min(92vw, 880px);
-  height: min(54dvh, 430px);
+  height: min(52dvh, 420px);
   border-radius: 220px;
   background: linear-gradient(145deg, var(--rail-inner), var(--rail-outer));
   padding: 14px;
@@ -581,9 +581,13 @@ input:focus {
 .showdown-controls {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-top: 2px;
+  padding: 6px 8px;
+  background: rgba(245, 197, 66, 0.08);
+  border: 1px solid rgba(245, 197, 66, 0.28);
+  border-radius: 12px;
 }
 
 /* ==========================================================================
@@ -677,15 +681,16 @@ input:focus {
   transition: opacity 0.2s ease;
 }
 
-.seat.pos-0 { bottom: -32px; left: 50%; transform: translateX(-50%); }
+.seat.pos-0 { bottom: -18px; left: 50%; transform: translateX(-50%); }
 .seat.pos-1 { bottom: 14%; left: -24px; }
 .seat.pos-2 { top: 8%; left: -12px; }
-.seat.pos-3 { top: -34px; left: 50%; transform: translateX(-50%); }
+.seat.pos-3 { top: -24px; left: 50%; transform: translateX(-50%); }
 .seat.pos-4 { top: 8%; right: -12px; }
 .seat.pos-5 { bottom: 14%; right: -24px; }
 
 .seat-card {
   position: relative;
+  z-index: 3;
   min-width: 122px;
   background: rgba(9, 24, 19, 0.94);
   border: 2px solid rgba(255, 255, 255, 0.16);
@@ -717,11 +722,12 @@ input:focus {
 }
 
 .seat-cards-row {
+  position: relative;
   display: flex;
   justify-content: center;
   gap: 4px;
   margin-bottom: -10px;
-  z-index: 2;
+  z-index: 1;
 }
 
 .seat-name-row {
@@ -748,6 +754,7 @@ input:focus {
   position: absolute;
   top: -10px;
   right: -8px;
+  z-index: 5;
   display: flex;
   gap: 3px;
 }
@@ -810,9 +817,25 @@ input:focus {
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
-  z-index: 40;
+  z-index: 50;
   width: 0;
   height: 0;
+}
+
+/* Keep top seat's speech bubble visible below the seat instead of clipping under topbar */
+.seat.pos-3 .seat-fx-layer {
+  top: auto;
+  bottom: -6px;
+}
+.seat.pos-3 .speech-bubble {
+  bottom: auto;
+  top: 14px;
+}
+.seat.pos-3 .speech-bubble::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: #ffffff;
 }
 
 .floating-emoji {
@@ -1384,12 +1407,18 @@ input:focus {
     font-size: 0.7rem;
   }
 
-  .seat.pos-0 { bottom: -26px; }
+  .seat.pos-0 { bottom: -14px; }
   .seat.pos-1 { bottom: 10%; left: -4px; }
   .seat.pos-2 { top: 4%; left: -4px; }
-  .seat.pos-3 { top: -28px; }
+  .seat.pos-3 { top: -18px; }
   .seat.pos-4 { top: 4%; right: -4px; }
   .seat.pos-5 { bottom: 10%; right: -4px; }
+
+  .table-status-banner {
+    font-size: 0.74rem;
+    padding: 3px 10px;
+    max-width: 82vw;
+  }
 
   .reactions-strip {
     flex-direction: column;

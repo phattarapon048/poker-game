@@ -246,7 +246,8 @@ export function renderGameTable(roomState, myPlayerId) {
     if (playersWithChips.length >= 2) {
       autoDealPill.classList.remove('hidden');
     } else {
-      autoDealPill.classList.add('hidden');
+      autoDealPill.textContent = '🏆 รอเพื่อนเติมชิป หรือรอเจ้าของห้องรีเซ็ตชิป';
+      autoDealPill.classList.remove('hidden');
     }
 
     if (isHost) {
@@ -421,14 +422,17 @@ function renderTurnControls(game, myPlayerId) {
 
   if (!legal) {
     controls.classList.add('hidden');
-    waitBar.classList.remove('hidden');
     if (game.phase === 'showdown') {
-      waitBar.textContent = '🏁 จบตานี้แล้ว — รอเจ้าของห้องแจกไพ่รอบถัดไป';
-    } else if (game.currentTurnId && game.playerStates?.[game.currentTurnId]) {
-      const activeName = game.playerStates[game.currentTurnId].name;
-      waitBar.textContent = `⏳ กำลังรอตาของ ${activeName}...`;
+      // Showdown controls are displayed in the bottom action panel instead of waitBar
+      waitBar.classList.add('hidden');
     } else {
-      waitBar.textContent = 'รอเริ่มตาถัดไป...';
+      waitBar.classList.remove('hidden');
+      if (game.currentTurnId && game.playerStates?.[game.currentTurnId]) {
+        const activeName = game.playerStates[game.currentTurnId].name;
+        waitBar.textContent = `⏳ กำลังรอตาของ ${activeName}...`;
+      } else {
+        waitBar.textContent = 'รอเริ่มตาถัดไป...';
+      }
     }
     return;
   }

@@ -183,15 +183,6 @@
             <div id="table-status-banner" class="table-status-banner">
               กำลังเริ่มเกม...
             </div>
-
-            <!-- Showdown / Next Hand Controls -->
-            <div id="showdown-controls" class="showdown-controls hidden">
-              <span id="auto-deal-countdown" class="auto-deal-pill hidden"></span>
-              <button id="btn-show-cards" class="btn btn-gold btn-sm hidden">👁️ โชว์ไพ่ขิงเพื่อน</button>
-              <button id="btn-next-hand" class="btn btn-primary btn-sm hidden">🃏 แจกไพ่ทันที</button>
-              <button id="btn-rebuy" class="btn btn-gold btn-sm hidden">🪙 เติมชิปฟรี</button>
-              <button id="btn-reset-chips" class="btn btn-ghost btn-sm hidden">🔄 รีเซ็ตชิปทุกคน</button>
-            </div>
           </div>
         </div>
 
@@ -239,6 +230,15 @@
       <div class="action-panel">
         <div id="turn-wait-bar" class="turn-wait-bar">
           รอตาของผู้เล่นอื่น...
+        </div>
+
+        <!-- Showdown / Next Hand Controls (placed in bottom dock so cards never cover them) -->
+        <div id="showdown-controls" class="showdown-controls hidden">
+          <span id="auto-deal-countdown" class="auto-deal-pill hidden"></span>
+          <button id="btn-show-cards" class="btn btn-gold btn-sm hidden">👁️ โชว์ไพ่ขิงเพื่อน</button>
+          <button id="btn-next-hand" class="btn btn-primary btn-sm hidden">🃏 แจกไพ่ทันที</button>
+          <button id="btn-rebuy" class="btn btn-gold btn-sm hidden">🪙 เติมชิปฟรี</button>
+          <button id="btn-reset-chips" class="btn btn-ghost btn-sm hidden">🔄 รีเซ็ตชิปทุกคน</button>
         </div>
 
         <div id="turn-controls" class="turn-controls hidden">
