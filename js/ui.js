@@ -5,14 +5,90 @@
 
 import { RANK_DISPLAY, SUIT_SYMBOL, evaluateBestHand } from './hand-evaluator.js';
 import { getLegalActions, MAX_PLAYERS } from './game-engine.js';
+import { evaluatePokDeng } from './games/pokdeng-engine.js';
+import { evaluateKaoKae } from './games/kaokae-engine.js';
+import { evaluateBlackjack } from './games/blackjack-engine.js';
+import { GAME_CATALOG } from './room-service.js';
 
 const PHASE_LABEL = {
+  betting: 'BETTING',
+  playing: 'PLAYING',
   preflop: 'PRE-FLOP',
   flop: 'FLOP',
   turn: 'TURN',
   river: 'RIVER',
   showdown: 'SHOWDOWN'
 };
+
+const GAME_RULES_LIST = {
+  poker: {
+    title: "📖 อันดับไพ่ Texas Hold'em (ใหญ่ → เล็ก)",
+    items: [
+      ['1. Royal Flush (รอยัลฟลัช)', '10 J Q K A ดอกเดียวกัน', '10♥ J♥ Q♥ K♥ A♥', true],
+      ['2. Straight Flush (สเตรทฟลัช)', 'เรียง 5 ใบ ดอกเดียวกัน', '5♠ 6♠ 7♠ 8♠ 9♠', false],
+      ['3. Four of a Kind (โฟร์การ์ด)', 'เลขเหมือนกัน 4 ใบ', 'A♠ A♥ A♦ A♣ K♠', false],
+      ['4. Full House (ฟูลเฮาส์)', 'ตอง 3 ใบ + คู่ 2 ใบ', 'K♠ K♥ K♦ 9♣ 9♠', false],
+      ['5. Flush (ฟลัช)', 'ดอกเดียวกัน 5 ใบ (ไม่เรียง)', '2♦ 5♦ 8♦ J♦ A♦', true],
+      ['6. Straight (สเตรท)', 'เลขเรียงกัน 5 ใบ (ต่างดอก)', '4♣ 5♦ 6♥ 7♠ 8♣', false],
+      ['7. Three of a Kind (ตอง)', 'เลขเหมือนกัน 3 ใบ', 'Q♠ Q♥ Q♦ 7♣ 2♠', false],
+      ['8. Two Pair (สองคู่)', 'ไพ่คู่ 2 ชุด', 'J♠ J♥ 8♦ 8♣ A♠', false],
+      ['9. One Pair (หนึ่งคู่)', 'ไพ่เลขเหมือนกัน 2 ใบ', '10♠ 10♦ A♥ 6♣ 3♠', false],
+      ['10. High Card (ไพ่สูง)', 'ไม่มีชุด วัดใบที่ใหญ่ที่สุด', 'A♠ J♦ 9♣ 6♥ 2♠', false]
+    ]
+  },
+  pokdeng: {
+    title: '📖 กติกา & อันดับไพ่ ป๊อกเด้ง (Pok Deng)',
+    items: [
+      ['1. ป๊อก 9 (Pok 9)', 'ไพ่ 2 ใบแรกได้ 9 แต้ม (ดอกหรือเลขเหมือนกัน = 2 เด้ง)', '4♥ 5♥', true],
+      ['2. ป๊อก 8 (Pok 8)', 'ไพ่ 2 ใบแรกได้ 8 แต้ม (ดอกหรือเลขเหมือนกัน = 2 เด้ง)', 'A♠ 7♠', false],
+      ['3. ตอง (5 เด้ง)', 'ไพ่ 3 ใบเลขเหมือนกัน (จ่าย 5 เท่า)', '8♠ 8♥ 8♦', false],
+      ['4. สเตรทฟลัช (5 เด้ง)', 'ไพ่ 3 ใบเรียงและดอกเดียวกัน (จ่าย 5 เท่า)', '6♦ 7♦ 8♦', true],
+      ['5. เรียง (3 เด้ง)', 'ไพ่ 3 ใบเลขเรียงกัน (จ่าย 3 เท่า)', '5♣ 6♦ 7♥', false],
+      ['6. เซียน (3 เด้ง)', 'ไพ่ 3 ใบเป็น J, Q, K ทั้งหมด (จ่าย 3 เท่า)', 'J♠ Q♦ K♣', false],
+      ['7. แต้มปกติ (0–9 แต้ม)', '2 ใบดอก/เลขเหมือน = 2 เด้ง • 3 ใบดอกเหมือน = 3 เด้ง', '3♣ 4♣ 2♣', false]
+    ]
+  },
+  kaokae: {
+    title: '📖 กติกา & อันดับไพ่ เก้าเก (Kao Kae)',
+    items: [
+      ['1. ตอง (Three of a Kind)', 'ไพ่ 3 ใบเลขเหมือนกัน (ตอง A ใหญ่สุด)', 'A♠ A♥ A♦', false],
+      ['2. สเตรทฟลัช (Straight Flush)', 'ไพ่ 3 ใบเรียงและดอกเดียวกัน (Q-K-A ใหญ่สุด)', 'Q♥ K♥ A♥', true],
+      ['3. เรียง (Straight)', 'ไพ่ 3 ใบเลขเรียงกัน (ต่างดอก)', '7♣ 8♦ 9♠', false],
+      ['4. เซียน (J-Q-K)', 'ไพ่ 3 ใบเป็นฝรั่ง J, Q, K ทั้งหมด', 'J♠ Q♣ K♦', false],
+      ['5. สี (Flush)', 'ไพ่ 3 ใบดอกเดียวกันทั้งหมด (วัดแต้ม)', '2♦ 3♦ 4♦', true],
+      ['6. แต้มปกติ (9 → 0 แต้ม)', 'นับหลักหน่วยของผลรวม (10/J/Q/K = 0, A = 1)', '4♠ 5♣ K♥', false]
+    ]
+  },
+  blackjack: {
+    title: '📖 กติกา แบล็คแจ็ค 21 (Blackjack)',
+    items: [
+      ['1. Blackjack 21 (จ่าย 3:2)', 'ไพ่ 2 ใบแรกได้ A + (10/J/Q/K) = 21 แต้มทันที', 'A♠ K♥', false],
+      ['2. จั่ว (Hit) / อยู่ (Stand)', 'ทำแต้มให้ใกล้ 21 ที่สุดโดยห้ามเกิน 21 (เกิน = Bust แพ้ทันที)', '9♦ 7♣ 4♠', false],
+      ['3. เบิ้ล 2 เท่า (Double Down)', 'เพิ่มเดิมพัน 2 เท่า แล้วจั่วเพิ่มได้อีก 1 ใบเท่านั้น', '6♥ 5♠ + 10♣', true],
+      ['4. กติกาเจ้ามือ (House)', 'เจ้ามือต้องจั่วจนกว่าแต้มจะถึง 17 ขึ้นไปจึงหยุด', '17+ Stand', false],
+      ['5. ค่าไพ่', 'A = 1 หรือ 11 • J/Q/K = 10 • 2–10 = แต้มตามหน้าไพ่', 'A = 1 / 11', false]
+    ]
+  }
+};
+
+export function renderRulesModal(gameType = 'poker') {
+  const info = GAME_RULES_LIST[gameType] || GAME_RULES_LIST.poker;
+  const titleEl = document.getElementById('rankings-modal-title');
+  const listEl = document.getElementById('rankings-list');
+  if (titleEl) titleEl.textContent = info.title;
+  if (listEl) {
+    listEl.innerHTML = info.items
+      .map(
+        ([name, desc, sample, isRed]) => `
+        <li>
+          <div><strong>${escapeHtml(name)}</strong><small>${escapeHtml(desc)}</small></div>
+          <span class="rank-sample${isRed ? ' red' : ''}">${escapeHtml(sample)}</span>
+        </li>
+      `
+      )
+      .join('');
+  }
+}
 
 // Map of playerId -> visual seat position (0..5) for targeting reactions
 const playerSeatPosMap = new Map();
@@ -76,15 +152,30 @@ export function renderLobby(roomState, myPlayerId) {
   if (!meta) return;
 
   const isHost = meta.hostId === myPlayerId;
+  const gameType = meta.gameType || 'poker';
+  const gameInfo = GAME_CATALOG[gameType] || GAME_CATALOG.poker;
   const startingChips = meta.startingChips || 1000;
   const sb = meta.smallBlind || 10;
   const bb = meta.bigBlind || 20;
   const turnSec = typeof meta.turnDurationSec === 'number' ? meta.turnDurationSec : 30;
 
   document.getElementById('lobby-room-code').textContent = meta.code;
+  document.getElementById('lobby-game-title').textContent = `${gameInfo.icon} ${gameInfo.nameTh}`;
+  document.getElementById('lobby-game-desc').textContent = gameInfo.desc;
   document.getElementById('lobby-starting-chips').textContent = startingChips.toLocaleString();
   document.getElementById('lobby-blinds').textContent = `${sb} / ${bb}`;
   document.getElementById('lobby-turn-time').textContent = turnSec > 0 ? `${turnSec} วิ` : 'ไม่จำกัด';
+
+  // Host Game Switcher Tabs
+  const switcher = document.getElementById('lobby-game-switcher');
+  if (isHost) {
+    switcher.classList.remove('hidden');
+    switcher.querySelectorAll('.game-tab-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.game === gameType);
+    });
+  } else {
+    switcher.classList.add('hidden');
+  }
 
   // Host Room Settings Panel
   const settingsPanel = document.getElementById('lobby-settings');
@@ -133,15 +224,16 @@ export function renderLobby(roomState, myPlayerId) {
 
   const startBtn = document.getElementById('btn-start-game');
   const waitMsg = document.getElementById('lobby-wait-msg');
+  const minRequired = gameInfo.minPlayers || 2;
 
   if (isHost) {
     startBtn.classList.remove('hidden');
     waitMsg.classList.add('hidden');
-    const canStart = list.length >= 2;
+    const canStart = list.length >= minRequired;
     startBtn.disabled = !canStart;
     startBtn.textContent = canStart
-      ? `🚀 เริ่มเกม (${list.length} คน)`
-      : '🚀 เริ่มเกม (ต้องมีอย่างน้อย 2 คน)';
+      ? `🚀 เริ่มเกม ${gameInfo.nameTh} (${list.length} คน)`
+      : `🚀 เริ่มเกม (ต้องมีอย่างน้อย ${minRequired} คน)`;
   } else {
     startBtn.classList.add('hidden');
     waitMsg.classList.remove('hidden');
@@ -176,6 +268,8 @@ export function renderGameTable(roomState, myPlayerId) {
   if (!meta || !game) return;
 
   const isHost = meta.hostId === myPlayerId;
+  const gameType = game.gameType || meta.gameType || 'poker';
+  const gameInfo = GAME_CATALOG[gameType] || GAME_CATALOG.poker;
   const community = game.communityCards || [];
   const winners = game.winners || [];
   const winnerIds = new Set(winners.map(w => w.playerId));
@@ -183,29 +277,68 @@ export function renderGameTable(roomState, myPlayerId) {
 
   // Header
   document.getElementById('game-room-code').textContent = meta.code;
+  document.getElementById('game-type-badge').textContent = `${gameInfo.icon} ${gameInfo.name}`;
   document.getElementById('game-phase-badge').textContent = PHASE_LABEL[game.phase] || game.phase;
   document.getElementById('game-hand-info').textContent =
-    `ตาที่ ${game.handNumber || 1} • Blinds ${game.smallBlind}/${game.bigBlind}`;
+    gameType === 'poker'
+      ? `ตาที่ ${game.handNumber || 1} • Blinds ${game.smallBlind}/${game.bigBlind}`
+      : `ตาที่ ${game.handNumber || 1} • ขั้นต่ำ ${game.bigBlind || game.minBet || 20}`;
+
+  // Host "Back to Lobby / Switch Game" button
+  const backLobbyBtn = document.getElementById('btn-back-lobby');
+  if (backLobbyBtn) {
+    backLobbyBtn.classList.toggle('hidden', !isHost);
+  }
 
   // Pot
   document.getElementById('pot-amount').textContent = (game.pot || 0).toLocaleString();
 
-  // Community Cards (5 slots)
+  // Center Area: Community Cards (Poker) vs House Dealer (Blackjack) vs Compact Table (Pok Deng / Kao Kae)
   const commContainer = document.getElementById('community-cards');
-  let commHtml = '';
-  for (let i = 0; i < 5; i++) {
-    const card = community[i] || null;
-    const highlight = game.phase === 'showdown' && !game.wonByFold && card && winningBestCards.has(card);
-    commHtml += renderCardHtml(card, { highlight });
+  const houseArea = document.getElementById('house-dealer-area');
+
+  if (gameType === 'poker') {
+    houseArea.classList.add('hidden');
+    commContainer.classList.remove('hidden');
+    let commHtml = '';
+    for (let i = 0; i < 5; i++) {
+      const card = community[i] || null;
+      const highlight =
+        game.phase === 'showdown' && !game.wonByFold && card && winningBestCards.has(card);
+      commHtml += renderCardHtml(card, { highlight });
+    }
+    commContainer.innerHTML = commHtml;
+  } else if (gameType === 'blackjack') {
+    commContainer.classList.add('hidden');
+    houseArea.classList.remove('hidden');
+    const dealerCards = game.dealerCards || [];
+    const showAllDealer = game.phase === 'showdown';
+    const scoreEl = document.getElementById('house-dealer-score');
+    const cardsEl = document.getElementById('house-dealer-cards');
+
+    if (dealerCards.length === 0) {
+      scoreEl.textContent = 'รอวางเดิมพัน';
+      cardsEl.innerHTML = renderCardHtml(null) + renderCardHtml(null);
+    } else {
+      scoreEl.textContent = showAllDealer
+        ? game.dealerEval?.nameTh || ''
+        : `${game.dealerEval?.total || '?'} + ?`;
+      cardsEl.innerHTML = dealerCards
+        .map((c, idx) => renderCardHtml(c, { faceDown: !showAllDealer && idx === 1 }))
+        .join('');
+    }
+  } else {
+    // Pok Deng & Kao Kae have no community cards
+    houseArea.classList.add('hidden');
+    commContainer.classList.add('hidden');
   }
-  commContainer.innerHTML = commHtml;
 
   // Status / Winner Banner
   const banner = document.getElementById('table-status-banner');
   if (game.phase === 'showdown' && winners.length > 0) {
     banner.classList.add('winner-banner');
     const winText = winners
-      .map(w => `🏆 ${w.name} ชนะ +${w.amount.toLocaleString()} ชิป (${w.handNameTh})`)
+      .map(w => `🏆 ${w.name} +${w.amount.toLocaleString()} (${w.handNameTh})`)
       .join(' • ');
     banner.textContent = winText;
   } else {
@@ -227,8 +360,9 @@ export function renderGameTable(roomState, myPlayerId) {
     const myRoomPlayer = players?.[myPlayerId];
     const playersWithChips = Object.values(players || {}).filter(p => p && p.chips > 0);
     const startingChips = meta.startingChips || 1000;
+    const minRequired = gameInfo.minPlayers || 2;
 
-    // Show Cards button ("โชว์ไพ่ขิงเพื่อน") for winner by fold
+    // Show Cards button ("โชว์ไพ่ขิงเพื่อน") for winner by fold (Poker & Kao Kae)
     if (game.wonByFold && !game.revealedByWinner && winnerIds.has(myPlayerId)) {
       showCardsBtn.classList.remove('hidden');
     } else {
@@ -243,7 +377,7 @@ export function renderGameTable(roomState, myPlayerId) {
       rebuyBtn.classList.add('hidden');
     }
 
-    if (playersWithChips.length >= 2) {
+    if (playersWithChips.length >= minRequired) {
       autoDealPill.classList.remove('hidden');
     } else {
       autoDealPill.textContent = '🏆 รอเพื่อนเติมชิป หรือรอเจ้าของห้องรีเซ็ตชิป';
@@ -251,7 +385,7 @@ export function renderGameTable(roomState, myPlayerId) {
     }
 
     if (isHost) {
-      if (playersWithChips.length >= 2) {
+      if (playersWithChips.length >= minRequired) {
         nextHandBtn.classList.remove('hidden');
         resetBtn.classList.add('hidden');
       } else {
@@ -326,19 +460,21 @@ export function renderGameTable(roomState, myPlayerId) {
       .filter(Boolean)
       .join(' ');
 
-    // Hole cards visibility (show own, showdown non-folded, or winner who clicked "โชว์ไพ่ขิงเพื่อน")
+    // Hole cards visibility (supports 2-card, 3-card, and multi-card Blackjack hands)
     let cardsHtml = '';
-    if (gp && gp.holeCards && gp.holeCards.length === 2) {
+    if (gp && gp.holeCards && gp.holeCards.length > 0) {
       const reveal =
         isMe ||
+        gameType === 'blackjack' ||
         (game.phase === 'showdown' && !game.wonByFold && !gp.folded) ||
-        (game.phase === 'showdown' && game.wonByFold && game.revealedByWinner && isWinner);
+        (game.phase === 'showdown' && game.wonByFold && game.revealedByWinner && isWinner) ||
+        (gameType === 'pokdeng' && gp.handResult?.isPok);
       cardsHtml = `
         <div class="seat-cards-row">
           ${gp.holeCards
             .map(c =>
               renderCardHtml(c, {
-                small: !isMe,
+                small: !isMe || gp.holeCards.length >= 3,
                 faceDown: !reveal,
                 highlight: reveal && isWinner && winningBestCards.has(c)
               })
@@ -350,27 +486,50 @@ export function renderGameTable(roomState, myPlayerId) {
 
     // Dealer / SB / BB badges
     const badges = [];
-    if (game.dealerSeat === data.seatIndex) badges.push('<span class="role-chip role-dealer" title="Dealer">D</span>');
-    if (game.smallBlindSeat === data.seatIndex) badges.push('<span class="role-chip role-sb" title="Small Blind">SB</span>');
-    if (game.bigBlindSeat === data.seatIndex) badges.push('<span class="role-chip role-bb" title="Big Blind">BB</span>');
+    if (gameType === 'pokdeng' && gp?.isDealer) {
+      badges.push('<span class="role-chip role-dealer" title="เจ้ามือ">👑</span>');
+    } else if (game.dealerSeat === data.seatIndex) {
+      badges.push('<span class="role-chip role-dealer" title="Dealer">D</span>');
+    }
+    if (gameType === 'poker' && game.smallBlindSeat === data.seatIndex) {
+      badges.push('<span class="role-chip role-sb" title="Small Blind">SB</span>');
+    }
+    if (gameType === 'poker' && game.bigBlindSeat === data.seatIndex) {
+      badges.push('<span class="role-chip role-bb" title="Big Blind">BB</span>');
+    }
 
     // Action tag or Showdown hand name
     let tagHtml = '';
-    if (isWinner) {
+    if (isWinner && (gameType === 'poker' || gameType === 'kaokae')) {
       const wInfo = winners.find(w => w.playerId === data.id);
       tagHtml = `<div class="seat-action-tag tag-win">🏆 +${wInfo.amount.toLocaleString()}</div>`;
-    } else if (game.phase === 'showdown' && gp && !gp.folded && gp.handResult && !game.wonByFold) {
-      tagHtml = `<div class="seat-action-tag">${escapeHtml(gp.handResult.name)}</div>`;
+    } else if (
+      game.phase === 'showdown' &&
+      gp &&
+      !gp.folded &&
+      gp.handResult &&
+      !game.wonByFold &&
+      (gameType === 'poker' || gameType === 'kaokae')
+    ) {
+      tagHtml = `<div class="seat-action-tag">${escapeHtml(gp.handResult.nameTh || gp.handResult.name)}</div>`;
     } else if (gp && gp.lastAction) {
-      const extraClass = gp.folded ? ' tag-fold' : gp.allIn ? ' tag-allin' : '';
+      const extraClass =
+        gp.folded || gp.busted
+          ? ' tag-fold'
+          : gp.allIn
+          ? ' tag-allin'
+          : isWinner
+          ? ' tag-win'
+          : '';
       tagHtml = `<div class="seat-action-tag${extraClass}">${escapeHtml(gp.lastAction)}</div>`;
     } else if (!data.inHand) {
       tagHtml = `<div class="seat-action-tag">รอตานี้จบ</div>`;
     }
 
+    const activeBetAmount = gp ? gp.currentBet || gp.bet || 0 : 0;
     const betPill =
-      gp && gp.currentBet > 0 && game.phase !== 'showdown'
-        ? `<div class="seat-bet-pill">🪙 ${gp.currentBet.toLocaleString()}</div>`
+      activeBetAmount > 0 && game.phase !== 'showdown'
+        ? `<div class="seat-bet-pill">🪙 ${activeBetAmount.toLocaleString()}</div>`
         : '';
 
     const timerHtml =
@@ -403,42 +562,129 @@ export function renderGameTable(roomState, myPlayerId) {
   const myHandEl = document.getElementById('my-hand-rank');
   const myGameP = game.playerStates?.[myPlayerId];
   if (myGameP && !myGameP.folded && myGameP.holeCards?.length) {
-    const handEval = evaluateBestHand([...myGameP.holeCards, ...community]);
+    let handEval = null;
+    if (gameType === 'pokdeng') handEval = evaluatePokDeng(myGameP.holeCards);
+    else if (gameType === 'kaokae') handEval = evaluateKaoKae(myGameP.holeCards);
+    else if (gameType === 'blackjack') handEval = evaluateBlackjack(myGameP.holeCards);
+    else handEval = evaluateBestHand([...myGameP.holeCards, ...community]);
     myHandEl.textContent = handEval ? handEval.nameTh : '-';
   } else if (myGameP?.folded) {
     myHandEl.textContent = 'หมอบแล้ว (Folded)';
+  } else if (game.phase === 'betting') {
+    myHandEl.textContent = myGameP?.isDealer ? '👑 คุณเป็นเจ้ามือ' : 'รอวางเดิมพัน';
   } else {
     myHandEl.textContent = 'รอเริ่มรอบถัดไป';
   }
 
   // Update Turn Action Controls
-  renderTurnControls(game, myPlayerId);
+  renderTurnControls(game, myPlayerId, isHost);
 }
 
-function renderTurnControls(game, myPlayerId) {
+function renderTurnControls(game, myPlayerId, isHost = false) {
   const waitBar = document.getElementById('turn-wait-bar');
-  const controls = document.getElementById('turn-controls');
-  const legal = getLegalActions(game, myPlayerId);
+  const pokerControls = document.getElementById('turn-controls');
+  const simpleBetControls = document.getElementById('simple-bet-controls');
+  const pokDengControls = document.getElementById('pokdeng-controls');
+  const bjControls = document.getElementById('blackjack-controls');
 
-  if (!legal) {
-    controls.classList.add('hidden');
-    if (game.phase === 'showdown') {
-      // Showdown controls are displayed in the bottom action panel instead of waitBar
+  // Hide all mode-specific controls first
+  pokerControls.classList.add('hidden');
+  simpleBetControls.classList.add('hidden');
+  pokDengControls.classList.add('hidden');
+  bjControls.classList.add('hidden');
+
+  const gameType = game.gameType || 'poker';
+
+  if (game.phase === 'showdown') {
+    waitBar.classList.add('hidden');
+    return;
+  }
+
+  // ---- POK DENG & BLACKJACK: BETTING PHASE ----
+  if ((gameType === 'pokdeng' || gameType === 'blackjack') && game.phase === 'betting') {
+    const myP = game.playerStates?.[myPlayerId];
+    const forceDealBtn = document.getElementById('btn-force-deal');
+    if (myP && !myP.hasBet && !myP.isDealer) {
       waitBar.classList.add('hidden');
+      simpleBetControls.classList.remove('hidden');
+      const input = document.getElementById('simple-bet-input');
+      input.max = String(myP.chips);
+      if (Number(input.value) > myP.chips || Number(input.value) < 10) {
+        input.value = String(Math.min(myP.chips, game.minBet || 20));
+      }
+      forceDealBtn.classList.toggle('hidden', !isHost);
+    } else {
+      simpleBetControls.classList.add('hidden');
+      if (isHost) {
+        // Host (or Dealer who is Host) can force deal if someone is slow
+        simpleBetControls.classList.remove('hidden');
+        document.querySelector('.simple-bet-presets').classList.add('hidden');
+        document.getElementById('simple-bet-input').classList.add('hidden');
+        document.getElementById('btn-place-bet').classList.add('hidden');
+        forceDealBtn.classList.remove('hidden');
+        waitBar.classList.remove('hidden');
+        waitBar.textContent = '⏳ รอเพื่อนวางเดิมพัน (หรือกดแจกไพ่เลย)';
+      } else {
+        waitBar.classList.remove('hidden');
+        waitBar.textContent = myP?.isDealer
+          ? '👑 คุณเป็นเจ้ามือ — รอขาไพ่วางเดิมพัน...'
+          : '✅ วางเดิมพันแล้ว — รอเพื่อนคนอื่น...';
+      }
+    }
+    // Restore preset inputs visibility when player hasn't bet yet
+    if (myP && !myP.hasBet && !myP.isDealer) {
+      document.querySelector('.simple-bet-presets').classList.remove('hidden');
+      document.getElementById('simple-bet-input').classList.remove('hidden');
+      document.getElementById('btn-place-bet').classList.remove('hidden');
+    }
+    return;
+  }
+
+  // ---- POK DENG: PLAYING PHASE ----
+  if (gameType === 'pokdeng') {
+    if (game.currentTurnId === myPlayerId) {
+      waitBar.classList.add('hidden');
+      pokDengControls.classList.remove('hidden');
     } else {
       waitBar.classList.remove('hidden');
-      if (game.currentTurnId && game.playerStates?.[game.currentTurnId]) {
-        const activeName = game.playerStates[game.currentTurnId].name;
-        waitBar.textContent = `⏳ กำลังรอตาของ ${activeName}...`;
-      } else {
-        waitBar.textContent = 'รอเริ่มตาถัดไป...';
-      }
+      const activeName = game.playerStates?.[game.currentTurnId]?.name || 'ผู้เล่นอื่น';
+      waitBar.textContent = `⏳ กำลังรอตาของ ${activeName}...`;
+    }
+    return;
+  }
+
+  // ---- BLACKJACK: PLAYING PHASE ----
+  if (gameType === 'blackjack') {
+    if (game.currentTurnId === myPlayerId) {
+      waitBar.classList.add('hidden');
+      bjControls.classList.remove('hidden');
+      const myP = game.playerStates?.[myPlayerId];
+      const canDouble = myP && myP.holeCards?.length === 2 && myP.chips >= myP.bet;
+      const doubleBtn = document.getElementById('btn-bj-double');
+      doubleBtn.disabled = !canDouble;
+    } else {
+      waitBar.classList.remove('hidden');
+      const activeName = game.playerStates?.[game.currentTurnId]?.name || 'ผู้เล่นอื่น';
+      waitBar.textContent = `⏳ กำลังรอตาของ ${activeName}...`;
+    }
+    return;
+  }
+
+  // ---- TEXAS HOLD'EM & KAO KAE ----
+  const legal = getLegalActions(game, myPlayerId);
+  if (!legal) {
+    waitBar.classList.remove('hidden');
+    if (game.currentTurnId && game.playerStates?.[game.currentTurnId]) {
+      const activeName = game.playerStates[game.currentTurnId].name;
+      waitBar.textContent = `⏳ กำลังรอตาของ ${activeName}...`;
+    } else {
+      waitBar.textContent = 'รอเริ่มตาถัดไป...';
     }
     return;
   }
 
   waitBar.classList.add('hidden');
-  controls.classList.remove('hidden');
+  pokerControls.classList.remove('hidden');
 
   const btnCheckCall = document.getElementById('btn-check-call');
   const btnBetRaise = document.getElementById('btn-bet-raise');
@@ -449,7 +695,7 @@ function renderTurnControls(game, myPlayerId) {
 
   // Check / Call button
   if (legal.canCheck) {
-    btnCheckCall.textContent = 'เช็ค (Check)';
+    btnCheckCall.textContent = gameType === 'kaokae' ? 'ผ่าน (Check)' : 'เช็ค (Check)';
     btnCheckCall.dataset.action = 'check';
   } else {
     btnCheckCall.textContent = `ตาม (Call ${legal.callAmount.toLocaleString()})`;
@@ -464,7 +710,6 @@ function renderTurnControls(game, myPlayerId) {
     slider.max = String(legal.maxBetTotal);
     slider.step = String(Math.max(1, game.smallBlind || 10));
 
-    // Only reset slider value if out of range or new turn
     const currentVal = Number(slider.value);
     const initialVal =
       currentVal >= legal.minBetTotal && currentVal <= legal.maxBetTotal

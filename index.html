@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Royal Felt — Texas Hold'em Poker Online</title>
+  <title>Royal Felt — รวมเกมไพ่คาสิโนออนไลน์ (เล่นกับเพื่อน)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -20,8 +20,8 @@
     <div class="home-wrapper">
       <div class="brand-header">
         <div class="brand-suits">♠ ♥ ♦ ♣</div>
-        <h1>Royal Felt Poker</h1>
-        <p class="subtitle">Texas Hold'em ออนไลน์ เล่นกับเพื่อนแบบเรียลไทม์ (2–6 คน)</p>
+        <h1>Royal Felt Club</h1>
+        <p class="subtitle">รวมเกมไพ่ออนไลน์ เล่นกับเพื่อนแบบเรียลไทม์ (1–6 คน)</p>
       </div>
 
       <div id="firebase-warning" class="config-warning hidden">
@@ -39,6 +39,32 @@
             maxlength="16"
             autocomplete="off"
           />
+        </div>
+
+        <div class="form-group">
+          <label>เลือกเกมที่จะสร้างห้อง</label>
+          <div class="game-picker-grid" id="home-game-picker">
+            <button type="button" class="game-pick-btn active" data-game="poker">
+              <span class="gp-icon">♠️</span>
+              <strong>โป๊กเกอร์</strong>
+              <small>Texas Hold'em</small>
+            </button>
+            <button type="button" class="game-pick-btn" data-game="pokdeng">
+              <span class="gp-icon">🎴</span>
+              <strong>ป๊อกเด้ง</strong>
+              <small>2–6 คน</small>
+            </button>
+            <button type="button" class="game-pick-btn" data-game="kaokae">
+              <span class="gp-icon">🔥</span>
+              <strong>เก้าเก</strong>
+              <small>ไพ่ 3 ใบ</small>
+            </button>
+            <button type="button" class="game-pick-btn" data-game="blackjack">
+              <span class="gp-icon">🃏</span>
+              <strong>แบล็คแจ็ค</strong>
+              <small>สู้เจ้ามือ 21</small>
+            </button>
+          </div>
         </div>
 
         <div class="home-actions">
@@ -89,6 +115,22 @@
             </button>
             <button id="btn-leave-lobby" class="btn btn-sm btn-danger-outline">ออก</button>
           </div>
+        </div>
+
+        <div class="lobby-game-banner">
+          <div>
+            <span class="label-muted">เกมที่เลือกในห้องนี้</span>
+            <strong id="lobby-game-title">♠️ โป๊กเกอร์ (Texas Hold'em)</strong>
+            <small id="lobby-game-desc" class="lobby-game-desc"></small>
+          </div>
+        </div>
+
+        <!-- Host Game Switcher in Lobby -->
+        <div id="lobby-game-switcher" class="lobby-game-switcher hidden">
+          <button type="button" class="game-tab-btn" data-game="poker">♠️ โป๊กเกอร์</button>
+          <button type="button" class="game-tab-btn" data-game="pokdeng">🎴 ป๊อกเด้ง</button>
+          <button type="button" class="game-tab-btn" data-game="kaokae">🔥 เก้าเก</button>
+          <button type="button" class="game-tab-btn" data-game="blackjack">🃏 แบล็คแจ็ค</button>
         </div>
 
         <div class="lobby-info-bar">
@@ -151,12 +193,14 @@
         <button id="btn-game-code" class="pill-btn" title="คลิกเพื่อคัดลอกรหัสห้อง">
           ห้อง <strong id="game-room-code">----</strong>
         </button>
+        <span id="game-type-badge" class="game-type-badge">♠️ โป๊กเกอร์</span>
         <span id="game-phase-badge" class="phase-badge">PRE-FLOP</span>
         <span id="game-hand-info" class="hand-info">ตาที่ 1 • Blinds 10/20</span>
       </div>
       <div class="topbar-right">
+        <button id="btn-back-lobby" class="pill-btn hidden" title="กลับหน้า Lobby เพื่อสลับเกม">🔄 <span class="hide-xs">เปลี่ยนเกม</span></button>
         <button id="btn-toggle-sound" class="pill-btn" title="เปิด/ปิดเสียงเอฟเฟกต์" aria-label="เปิดปิดเสียง">🔊</button>
-        <button id="btn-open-rankings" class="pill-btn" title="คู่มืออันดับไพ่โป๊กเกอร์" aria-label="อันดับไพ่">📖 <span class="hide-xs">อันดับไพ่</span></button>
+        <button id="btn-open-rankings" class="pill-btn" title="คู่มือกติกาและอันดับไพ่" aria-label="กติกา">📖 <span class="hide-xs">กติกา</span></button>
         <button class="pill-btn btn-toggle-chat" aria-label="เปิดปิดแชท">
           💬 <span class="hide-xs">แชท</span>
           <span class="chat-badge hidden">0</span>
@@ -176,8 +220,17 @@
               <span id="pot-amount" class="pot-value">0</span>
             </div>
 
+            <!-- Blackjack House Dealer Area (shown only in Blackjack) -->
+            <div id="house-dealer-area" class="house-dealer-area hidden">
+              <div class="house-dealer-label">
+                <span>🎩 เจ้ามือ (House)</span>
+                <strong id="house-dealer-score"></strong>
+              </div>
+              <div id="house-dealer-cards" class="house-dealer-cards"></div>
+            </div>
+
             <div id="community-cards" class="community-cards">
-              <!-- 5 community card slots rendered by JS -->
+              <!-- 5 community card slots rendered by JS (Poker only) -->
             </div>
 
             <div id="table-status-banner" class="table-status-banner">
@@ -241,6 +294,35 @@
           <button id="btn-reset-chips" class="btn btn-ghost btn-sm hidden">🔄 รีเซ็ตชิปทุกคน</button>
         </div>
 
+        <!-- Simple Bet Controls (Pok Deng & Blackjack betting phase) -->
+        <div id="simple-bet-controls" class="simple-bet-controls hidden">
+          <div class="simple-bet-presets">
+            <button type="button" class="sbet-btn" data-amount="20">20</button>
+            <button type="button" class="sbet-btn" data-amount="50">50</button>
+            <button type="button" class="sbet-btn" data-amount="100">100</button>
+            <button type="button" class="sbet-btn" data-amount="200">200</button>
+            <button type="button" class="sbet-btn" data-amount="allin">All-in</button>
+          </div>
+          <div class="simple-bet-submit">
+            <input type="number" id="simple-bet-input" min="10" step="10" value="50" />
+            <button id="btn-place-bet" class="btn btn-gold btn-sm">🪙 วางเดิมพัน</button>
+            <button id="btn-force-deal" class="btn btn-primary btn-sm hidden">🃏 แจกไพ่เลย</button>
+          </div>
+        </div>
+
+        <!-- Pok Deng Play Controls -->
+        <div id="pokdeng-controls" class="mode-action-row hidden">
+          <button id="btn-pok-draw" class="btn btn-primary">🃏 จั่วใบที่ 3 (Draw)</button>
+          <button id="btn-pok-stand" class="btn btn-call">✋ อยู่ (Stand)</button>
+        </div>
+
+        <!-- Blackjack Play Controls -->
+        <div id="blackjack-controls" class="mode-action-row hidden">
+          <button id="btn-bj-hit" class="btn btn-primary">🃏 จั่ว (Hit)</button>
+          <button id="btn-bj-stand" class="btn btn-call">✋ อยู่ (Stand)</button>
+          <button id="btn-bj-double" class="btn btn-gold">⚡ เบิ้ล 2 เท่า (Double)</button>
+        </div>
+
         <div id="turn-controls" class="turn-controls hidden">
           <div class="bet-slider-row" id="bet-slider-row">
             <div class="quick-bet-btns">
@@ -296,21 +378,10 @@
   <div id="rankings-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="อันดับไพ่โป๊กเกอร์">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>📖 อันดับไพ่ Texas Hold'em (ใหญ่ → เล็ก)</h3>
+        <h3 id="rankings-modal-title">📖 อันดับไพ่และกติกา</h3>
         <button id="btn-close-rankings" class="btn-icon" aria-label="ปิด">✕</button>
       </div>
-      <ol class="rankings-list">
-        <li><div><strong>1. Royal Flush (รอยัลฟลัช)</strong><small>10 J Q K A ดอกเดียวกัน</small></div><span class="rank-sample red">10♥ J♥ Q♥ K♥ A♥</span></li>
-        <li><div><strong>2. Straight Flush (สเตรทฟลัช)</strong><small>เรียง 5 ใบ ดอกเดียวกัน</small></div><span class="rank-sample">5♠ 6♠ 7♠ 8♠ 9♠</span></li>
-        <li><div><strong>3. Four of a Kind (โฟร์การ์ด)</strong><small>เลขเหมือนกัน 4 ใบ</small></div><span class="rank-sample">A♠ A♥ A♦ A♣ K♠</span></li>
-        <li><div><strong>4. Full House (ฟูลเฮาส์)</strong><small>ตอง 3 ใบ + คู่ 2 ใบ</small></div><span class="rank-sample">K♠ K♥ K♦ 9♣ 9♠</span></li>
-        <li><div><strong>5. Flush (ฟลัช)</strong><small>ดอกเดียวกัน 5 ใบ (ไม่เรียง)</small></div><span class="rank-sample red">2♦ 5♦ 8♦ J♦ A♦</span></li>
-        <li><div><strong>6. Straight (สเตรท)</strong><small>เลขเรียงกัน 5 ใบ (ต่างดอก)</small></div><span class="rank-sample">4♣ 5♦ 6♥ 7♠ 8♣</span></li>
-        <li><div><strong>7. Three of a Kind (ตอง)</strong><small>เลขเหมือนกัน 3 ใบ</small></div><span class="rank-sample">Q♠ Q♥ Q♦ 7♣ 2♠</span></li>
-        <li><div><strong>8. Two Pair (สองคู่)</strong><small>ไพ่คู่ 2 ชุด</small></div><span class="rank-sample">J♠ J♥ 8♦ 8♣ A♠</span></li>
-        <li><div><strong>9. One Pair (หนึ่งคู่)</strong><small>ไพ่เลขเหมือนกัน 2 ใบ</small></div><span class="rank-sample">10♠ 10♦ A♥ 6♣ 3♠</span></li>
-        <li><div><strong>10. High Card (ไพ่สูง)</strong><small>ไม่มีชุด วัดใบที่ใหญ่ที่สุด</small></div><span class="rank-sample">A♠ J♦ 9♣ 6♥ 2♠</span></li>
-      </ol>
+      <ol id="rankings-list" class="rankings-list"></ol>
     </div>
   </div>
 

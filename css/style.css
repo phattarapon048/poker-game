@@ -1340,6 +1340,193 @@ input:focus {
   color: #dc2626;
 }
 
+/* ==========================================================================
+   Multi-Game Hub Picker, Lobby Switcher, House Dealer & Mode Controls
+   ========================================================================== */
+.game-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.game-pick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 12px;
+  color: var(--text-main);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+.game-pick-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.game-pick-btn.active {
+  border-color: var(--gold);
+  background: rgba(245, 197, 66, 0.16);
+  box-shadow: 0 0 14px rgba(245, 197, 66, 0.22);
+}
+.game-pick-btn .gp-icon {
+  font-size: 1.35rem;
+}
+.game-pick-btn strong {
+  font-size: 0.88rem;
+}
+.game-pick-btn small {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.lobby-game-banner {
+  background: rgba(245, 197, 66, 0.1);
+  border: 1px solid rgba(245, 197, 66, 0.35);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+}
+#lobby-game-title {
+  display: block;
+  font-size: 1rem;
+  color: var(--gold);
+  margin-top: 2px;
+}
+.lobby-game-desc {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.lobby-game-switcher {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.game-tab-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  border-radius: 8px;
+  padding: 7px 4px;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.game-tab-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.game-tab-btn.active {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: var(--emerald);
+  color: #a7f3d0;
+}
+
+.game-type-badge {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #a7f3d0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+/* Blackjack House Dealer in center of table */
+.house-dealer-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.house-dealer-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  background: rgba(0, 0, 0, 0.48);
+  padding: 3px 12px;
+  border-radius: 999px;
+}
+.house-dealer-label strong {
+  color: var(--gold);
+}
+.house-dealer-cards {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Simple Bet & Mode Action Controls */
+.simple-bet-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+.simple-bet-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.sbet-btn {
+  background: rgba(245, 197, 66, 0.14);
+  border: 1px solid rgba(245, 197, 66, 0.4);
+  color: #fde68a;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sbet-btn:hover {
+  background: rgba(245, 197, 66, 0.28);
+}
+.simple-bet-submit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.simple-bet-submit input {
+  width: 82px;
+  padding: 6px 8px;
+  font-size: 0.88rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+.mode-action-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.mode-action-row .btn {
+  flex: 1;
+  max-width: 220px;
+}
+
+@media (max-width: 720px) {
+  .lobby-game-switcher {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .game-type-badge {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
   .lobby-settings {
     grid-template-columns: 1fr;

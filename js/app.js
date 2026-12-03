@@ -7,11 +7,13 @@ import { isFirebaseConfigured } from './firebase-config.js';
 import { getLegalActions, AUTO_NEXT_HAND_SECONDS } from './game-engine.js';
 import { sound } from './sound.js';
 import {
+  GAME_CATALOG,
   generatePlayerId,
   createRoom,
   joinRoom,
   leaveRoom,
   updateRoomSettings,
+  returnToLobby,
   kickPlayer,
   dealHand,
   resetAllChips,
@@ -28,6 +30,7 @@ import {
   switchView,
   renderLobby,
   renderGameTable,
+  renderRulesModal,
   showSeatReaction,
   appendChatMessage,
   clearChatMessages,
@@ -37,6 +40,7 @@ import {
 } from './ui.js';
 
 const myPlayerId = generatePlayerId();
+let selectedHomeGame = 'poker';
 let currentRoomCode = null;
 let currentRoomState = null;
 let unsubscribeRoom = null;
@@ -174,8 +178,10 @@ function startLiveTicker() {
 
     // 2. Auto Next Hand Countdown at Showdown
     if (game.phase === 'showdown' && game.showdownAt) {
+      const gType = game.gameType || meta.gameType || 'poker';
+      const minRequired = GAME_CATALOG[gType]?.minPlayers || 2;
       const playersWithChips = Object.values(players || {}).filter(p => p && p.chips > 0);
-      if (playersWithChips.length >= 2) {
+      if (playersWithChips.length >= minRequired) {
         const deadline = game.showdownAt + AUTO_NEXT_HAND_SECONDS * 1000;
         const remainingSec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
         updateAutoDealDisplay(remainingSec);
@@ -309,6 +315,16 @@ function toggleChatDrawer() {
 // Event Listeners
 // =========================================================================
 function bindEvents() {
+  // Home Game Picker
+  document.querySelectorAll('#home-game-picker .game-pick-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedHomeGame = btn.dataset.game || 'poker';
+      document.querySelectorAll('#home-game-picker .game-pick-btn').forEach(b => {
+        b.classList.toggle('active', b === btn);
+      });
+    });
+  });
+
   // Create Room
   document.getElementById('btn-create-room').addEventListener('click', async () => {
     const name = getPlayerNameInput();
@@ -316,7 +332,7 @@ function bindEvents() {
     const btn = document.getElementById('btn-create-room');
     btn.disabled = true;
     try {
-      const code = await createRoom(myPlayerId, name);
+      const code = await createRoom(myPlayerId, name, selectedHomeGame);
       enterRoom(code);
       showToast(`สร้างห้อง ${code} สำเร็จ! ส่งรหัสให้เพื่อนได้เลย`);
     } catch (err) {
@@ -400,6 +416,32 @@ function bindEvents() {
     }
   });
 
+  // Host Switch Game in Lobby
+  document.querySelectorAll('#lobby-game-switcher .game-tab-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!currentRoomCode) return;
+      const gType = btn.dataset.game;
+      try {
+        await updateRoomSettings(currentRoomCode, { gameType: gType });
+        showToast(`เปลี่ยนเกมเป็น ${GAME_CATALOG[gType]?.nameTh || gType}`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  });
+
+  // Host Back to Lobby (Switch Game from Table)
+  document.getElementById('btn-back-lobby').addEventListener('click', async () => {
+    if (!currentRoomCode) return;
+    if (!confirm('กลับไปหน้า Lobby เพื่อเปลี่ยนเกมหรือไม่? (เพื่อนทุกคนยังอยู่ในห้องเดิม)')) return;
+    try {
+      await returnToLobby(currentRoomCode);
+      showToast('กลับหน้า Lobby แล้ว เลือกเปลี่ยนเกมได้เลย');
+    } catch (err) {
+      showToast(err.message || 'ไม่สามารถกลับหน้า Lobby ได้', true);
+    }
+  });
+
   // Host Room Settings in Lobby
   document.getElementById('select-starting-chips').addEventListener('change', async e => {
     if (!currentRoomCode) return;
@@ -449,10 +491,12 @@ function bindEvents() {
     updateSoundButtonUI();
   });
 
-  // Hand Rankings Cheat Sheet Modal
+  // Hand Rankings / Game Rules Cheat Sheet Modal
   const rankingsModal = document.getElementById('rankings-modal');
   const closeRankings = () => rankingsModal.classList.add('hidden');
   document.getElementById('btn-open-rankings').addEventListener('click', () => {
+    const gType = currentRoomState?.game?.gameType || currentRoomState?.meta?.gameType || 'poker';
+    renderRulesModal(gType);
     rankingsModal.classList.remove('hidden');
   });
   document.getElementById('btn-close-rankings').addEventListener('click', closeRankings);
@@ -540,6 +584,34 @@ function bindEvents() {
     runAction(btnBetRaise.dataset.action || 'bet', Number(betInput.value));
   });
   document.getElementById('btn-allin').addEventListener('click', () => runAction('allin'));
+
+  // Simple Bet Presets & Submit (Pok Deng & Blackjack)
+  document.querySelectorAll('.sbet-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const myChips = currentRoomState?.game?.playerStates?.[myPlayerId]?.chips || 1000;
+      const input = document.getElementById('simple-bet-input');
+      if (btn.dataset.amount === 'allin') {
+        input.value = String(myChips);
+      } else {
+        input.value = String(Math.min(myChips, Number(btn.dataset.amount)));
+      }
+    });
+  });
+
+  document.getElementById('btn-place-bet').addEventListener('click', () => {
+    const amt = Number(document.getElementById('simple-bet-input').value) || 20;
+    runAction('bet', amt);
+  });
+  document.getElementById('btn-force-deal').addEventListener('click', () => runAction('force_deal'));
+
+  // Pok Deng Actions
+  document.getElementById('btn-pok-draw').addEventListener('click', () => runAction('draw'));
+  document.getElementById('btn-pok-stand').addEventListener('click', () => runAction('stand'));
+
+  // Blackjack Actions
+  document.getElementById('btn-bj-hit').addEventListener('click', () => runAction('hit'));
+  document.getElementById('btn-bj-stand').addEventListener('click', () => runAction('stand'));
+  document.getElementById('btn-bj-double').addEventListener('click', () => runAction('double'));
 
   // Emoji Reactions
   document.querySelectorAll('.emoji-btn').forEach(btn => {

@@ -31,6 +31,56 @@ import {
   applyTimeoutAction,
   foldPlayerIfInHand
 } from './game-engine.js';
+import {
+  startPokDengHand,
+  applyPokDengAction,
+  applyPokDengTimeout
+} from './games/pokdeng-engine.js';
+import {
+  startKaoKaeHand,
+  applyKaoKaeAction,
+  applyKaoKaeTimeout
+} from './games/kaokae-engine.js';
+import {
+  startBlackjackHand,
+  applyBlackjackAction,
+  applyBlackjackTimeout
+} from './games/blackjack-engine.js';
+
+export const GAME_CATALOG = {
+  poker: {
+    id: 'poker',
+    icon: '♠️',
+    name: "Texas Hold'em",
+    nameTh: "โป๊กเกอร์ (Texas Hold'em)",
+    minPlayers: 2,
+    desc: 'ไพ่ 2 ใบ + กองกลาง 5 ใบ • เก/ตาม/หมอบ/All-in'
+  },
+  pokdeng: {
+    id: 'pokdeng',
+    icon: '🎴',
+    name: 'Pok Deng',
+    nameTh: 'ป๊อกเด้ง',
+    minPlayers: 2,
+    desc: 'เจ้ามือหมุนเวียน • ลุ้นป๊อก 8/9 จั่วใบที่ 3 คูณเด้ง'
+  },
+  kaokae: {
+    id: 'kaokae',
+    icon: '🔥',
+    name: 'Kao Kae',
+    nameTh: 'เก้าเก',
+    minPlayers: 2,
+    desc: 'ไพ่ 3 ใบ • ลงต๋งแล้วเก/ลักไก่ วัดตอง-เรียง-เซียน-สี'
+  },
+  blackjack: {
+    id: 'blackjack',
+    icon: '🃏',
+    name: 'Blackjack 21',
+    nameTh: 'แบล็คแจ็ค 21',
+    minPlayers: 1,
+    desc: 'แข่งกับเจ้ามือ AI • จั่ว/อยู่/เบิ้ล 2 เท่า จ่าย 3:2'
+  }
+};
 
 function assertFirebase() {
   if (!isFirebaseConfigured() || !db) {
@@ -63,10 +113,11 @@ function findAvailableSeat(playersMap) {
 /**
  * Create a new 4-digit room and join as Host.
  */
-export async function createRoom(playerId, playerName) {
+export async function createRoom(playerId, playerName, gameType = 'poker') {
   assertFirebase();
   const cleanName = playerName.trim().slice(0, 16);
   if (!cleanName) throw new Error('กรุณากรอกชื่อผู้เล่น');
+  const validGame = GAME_CATALOG[gameType] ? gameType : 'poker';
 
   let code = random4DigitCode();
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -79,6 +130,7 @@ export async function createRoom(playerId, playerName) {
     meta: {
       code,
       hostId: playerId,
+      gameType: validGame,
       status: 'lobby',
       startingChips: STARTING_CHIPS,
       smallBlind: DEFAULT_SMALL_BLIND,
@@ -175,8 +227,13 @@ export async function leaveRoom(roomCode, playerId) {
     if (!roomSnap.exists()) return;
     const room = roomSnap.val();
 
-    // Auto-fold if currently in an active hand
-    if (room.game && room.game.phase !== 'showdown' && room.game.playerStates?.[playerId]) {
+    // Auto-fold if currently in an active Texas Hold'em hand
+    if (
+      room.game &&
+      (!room.game.gameType || room.game.gameType === 'poker') &&
+      room.game.phase !== 'showdown' &&
+      room.game.playerStates?.[playerId]
+    ) {
       const nextGame = foldPlayerIfInHand(room.game, playerId);
       await set(ref(db, `rooms/${roomCode}/game`), nextGame);
       await syncPlayerChipsFromGame(roomCode, nextGame);
@@ -211,11 +268,17 @@ async function syncPlayerChipsFromGame(roomCode, game) {
 }
 
 /**
- * Host updates room settings while in Lobby (startingChips, blinds, turnDurationSec).
+ * Host updates room settings while in Lobby (gameType, startingChips, blinds, turnDurationSec).
  */
-export async function updateRoomSettings(roomCode, { startingChips, smallBlind, bigBlind, turnDurationSec }) {
+export async function updateRoomSettings(
+  roomCode,
+  { gameType, startingChips, smallBlind, bigBlind, turnDurationSec }
+) {
   assertFirebase();
   const updates = {};
+  if (gameType && GAME_CATALOG[gameType]) {
+    updates[`rooms/${roomCode}/meta/gameType`] = gameType;
+  }
   if (typeof startingChips === 'number') {
     updates[`rooms/${roomCode}/meta/startingChips`] = startingChips;
     const snap = await get(ref(db, `rooms/${roomCode}/players`));
@@ -240,6 +303,17 @@ export async function updateRoomSettings(roomCode, { startingChips, smallBlind, 
 }
 
 /**
+ * Host returns the room to Lobby so they can switch games without kicking friends out.
+ */
+export async function returnToLobby(roomCode) {
+  assertFirebase();
+  await update(ref(db), {
+    [`rooms/${roomCode}/meta/status`]: 'lobby',
+    [`rooms/${roomCode}/game`]: null
+  });
+}
+
+/**
  * Host kicks an offline/AFK player from the room.
  */
 export async function kickPlayer(roomCode, targetPlayerId) {
@@ -248,7 +322,7 @@ export async function kickPlayer(roomCode, targetPlayerId) {
 }
 
 /**
- * Host starts the game or deals the next hand.
+ * Host starts the game or deals the next hand (dispatches by meta.gameType).
  */
 export async function dealHand(roomCode) {
   assertFirebase();
@@ -257,14 +331,28 @@ export async function dealHand(roomCode) {
   const room = roomSnap.val();
 
   const players = room.players || {};
-  const newGame = startNewHand(players, room.game || null, {
+  const gameType = room.meta?.gameType || 'poker';
+  const prevGame = room.game && (room.game.gameType || 'poker') === gameType ? room.game : null;
+  const opts = {
     smallBlind: room.meta?.smallBlind || DEFAULT_SMALL_BLIND,
     bigBlind: room.meta?.bigBlind || DEFAULT_BIG_BLIND,
     turnDurationSec:
       typeof room.meta?.turnDurationSec === 'number'
         ? room.meta.turnDurationSec
         : DEFAULT_TURN_SECONDS
-  });
+  };
+
+  let newGame;
+  if (gameType === 'pokdeng') {
+    newGame = startPokDengHand(players, prevGame, opts);
+  } else if (gameType === 'kaokae') {
+    newGame = startKaoKaeHand(players, prevGame, opts);
+  } else if (gameType === 'blackjack') {
+    newGame = startBlackjackHand(players, prevGame, opts);
+  } else {
+    newGame = startNewHand(players, prevGame, opts);
+    newGame.gameType = 'poker';
+  }
 
   const updates = {
     [`rooms/${roomCode}/meta/status`]: 'playing',
@@ -318,7 +406,17 @@ export async function submitAction(roomCode, playerId, action, targetTotalBet = 
   await runTransaction(gameRef, currentGame => {
     if (!currentGame) return currentGame;
     try {
-      const next = applyPlayerAction(currentGame, playerId, action, targetTotalBet);
+      const gType = currentGame.gameType || 'poker';
+      let next;
+      if (gType === 'pokdeng') {
+        next = applyPokDengAction(currentGame, playerId, action, targetTotalBet);
+      } else if (gType === 'kaokae') {
+        next = applyKaoKaeAction(currentGame, playerId, action, targetTotalBet);
+      } else if (gType === 'blackjack') {
+        next = applyBlackjackAction(currentGame, playerId, action, targetTotalBet);
+      } else {
+        next = applyPlayerAction(currentGame, playerId, action, targetTotalBet);
+      }
       finalGame = next;
       return next;
     } catch (err) {
@@ -335,7 +433,7 @@ export async function submitAction(roomCode, playerId, action, targetTotalBet = 
 }
 
 /**
- * Atomically apply Auto-Check / Auto-Fold when a player's turn timer expires.
+ * Atomically apply timeout auto-action when a player's turn timer expires.
  */
 export async function submitTimeoutAction(roomCode, expectedTurnId) {
   assertFirebase();
@@ -348,7 +446,17 @@ export async function submitTimeoutAction(roomCode, expectedTurnId) {
     if (!currentGame.turnDeadline || Date.now() < currentGame.turnDeadline - 400) {
       return undefined;
     }
-    const next = applyTimeoutAction(currentGame, expectedTurnId);
+    const gType = currentGame.gameType || 'poker';
+    let next;
+    if (gType === 'pokdeng') {
+      next = applyPokDengTimeout(currentGame, expectedTurnId);
+    } else if (gType === 'kaokae') {
+      next = applyKaoKaeTimeout(currentGame, expectedTurnId);
+    } else if (gType === 'blackjack') {
+      next = applyBlackjackTimeout(currentGame, expectedTurnId);
+    } else {
+      next = applyTimeoutAction(currentGame, expectedTurnId);
+    }
     finalGame = next;
     return next;
   });
