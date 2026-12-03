@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Royal Felt — Texas Hold'em Poker Online</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- =========================================================
+       VIEW 1: HOME (สร้างห้อง / เข้าห้อง)
+       ========================================================= -->
+  <section id="view-home" class="view active">
+    <div class="home-wrapper">
+      <div class="brand-header">
+        <div class="brand-suits">♠ ♥ ♦ ♣</div>
+        <h1>Royal Felt Poker</h1>
+        <p class="subtitle">Texas Hold'em ออนไลน์ เล่นกับเพื่อนแบบเรียลไทม์ (2–6 คน)</p>
+      </div>
+
+      <div id="firebase-warning" class="config-warning hidden">
+        <strong>⚠️ ยังไม่ได้ตั้งค่า Firebase Realtime Database</strong>
+        <p>กรุณาเปิดไฟล์ <code>js/firebase-config.js</code> แล้วนำค่า <code>firebaseConfig</code> จาก Firebase Console มาใส่ (ดูวิธีทำใน <code>README.md</code>)</p>
+      </div>
+
+      <div class="card-panel home-card">
+        <div class="form-group">
+          <label for="input-player-name">ชื่อผู้เล่นของคุณ</label>
+          <input
+            type="text"
+            id="input-player-name"
+            placeholder="เช่น ปาล์ม, บอส, เซียนไพ่..."
+            maxlength="16"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="home-actions">
+          <button id="btn-create-room" class="btn btn-primary btn-lg">
+            <span>🃏</span> สร้างห้องใหม่ (สุ่มรหัส 4 หลัก)
+          </button>
+
+          <div class="divider"><span>หรือ เข้าห้องเพื่อน</span></div>
+
+          <div class="join-row">
+            <input
+              type="text"
+              id="input-room-code"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="4"
+              placeholder="รหัส 4 หลัก"
+              autocomplete="off"
+            />
+            <button id="btn-join-room" class="btn btn-gold">เข้าห้อง</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="home-footer">
+        ชิปเริ่มต้น 1,000 ชิป • Blinds 10/20 • รองรับมือถือและคอมพิวเตอร์
+      </footer>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 2: LOBBY (ห้องรอผู้เล่น)
+       ========================================================= -->
+  <section id="view-lobby" class="view">
+    <div class="lobby-wrapper">
+      <div class="card-panel lobby-card">
+        <div class="lobby-top">
+          <div>
+            <span class="label-muted">รหัสห้อง (ส่งให้เพื่อน)</span>
+            <div class="room-code-box">
+              <span id="lobby-room-code">----</span>
+              <button id="btn-copy-code" class="btn btn-sm btn-ghost" title="คัดลอกรหัสห้อง">📋 คัดลอก</button>
+            </div>
+          </div>
+          <div class="lobby-top-actions">
+            <button class="btn btn-sm btn-ghost btn-toggle-chat">
+              💬 แชท <span class="chat-badge hidden">0</span>
+            </button>
+            <button id="btn-leave-lobby" class="btn btn-sm btn-danger-outline">ออก</button>
+          </div>
+        </div>
+
+        <div class="lobby-info-bar">
+          <span>👥 ผู้เล่น: <strong id="lobby-player-count">0/6</strong></span>
+          <span>🪙 ชิปเริ่มต้น: <strong>1,000</strong></span>
+          <span>🎯 Blinds: <strong>10 / 20</strong></span>
+        </div>
+
+        <ul id="lobby-player-list" class="player-list"></ul>
+
+        <div class="lobby-footer">
+          <button id="btn-start-game" class="btn btn-primary btn-lg hidden" disabled>
+            🚀 เริ่มเกม (ต้องมีอย่างน้อย 2 คน)
+          </button>
+          <p id="lobby-wait-msg" class="wait-text hidden">
+            ⏳ รอเจ้าของห้องกดเริ่มเกม...
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VIEW 3: GAME TABLE (โต๊ะโป๊กเกอร์)
+       ========================================================= -->
+  <section id="view-game" class="view">
+    <!-- Top Header Bar -->
+    <header class="game-topbar">
+      <div class="topbar-left">
+        <button id="btn-game-code" class="pill-btn" title="คลิกเพื่อคัดลอกรหัสห้อง">
+          ห้อง <strong id="game-room-code">----</strong>
+        </button>
+        <span id="game-phase-badge" class="phase-badge">PRE-FLOP</span>
+        <span id="game-hand-info" class="hand-info">ตาที่ 1 • Blinds 10/20</span>
+      </div>
+      <div class="topbar-right">
+        <button class="pill-btn btn-toggle-chat" aria-label="เปิดปิดแชท">
+          💬 <span class="hide-xs">แชท</span>
+          <span class="chat-badge hidden">0</span>
+        </button>
+        <button id="btn-leave-game" class="pill-btn pill-danger">ออก</button>
+      </div>
+    </header>
+
+    <!-- Main Poker Table Arena -->
+    <main class="table-arena">
+      <div class="poker-table">
+        <div class="table-felt">
+          <!-- Center Pot & Community Cards -->
+          <div class="table-center">
+            <div class="pot-display">
+              <span class="pot-label">POT</span>
+              <span id="pot-amount" class="pot-value">0</span>
+            </div>
+
+            <div id="community-cards" class="community-cards">
+              <!-- 5 community card slots rendered by JS -->
+            </div>
+
+            <div id="table-status-banner" class="table-status-banner">
+              กำลังเริ่มเกม...
+            </div>
+
+            <!-- Showdown / Next Hand Controls -->
+            <div id="showdown-controls" class="showdown-controls hidden">
+              <button id="btn-next-hand" class="btn btn-primary btn-sm hidden">🃏 แจกไพ่รอบถัดไป</button>
+              <button id="btn-rebuy" class="btn btn-gold btn-sm hidden">🪙 เติมชิปฟรี 1,000</button>
+              <button id="btn-reset-chips" class="btn btn-ghost btn-sm hidden">🔄 รีเซ็ตชิปทุกคน</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6 Player Seats around the table (pos-0 is always local player at bottom) -->
+        <div id="seats-layer" class="seats-layer">
+          <div class="seat pos-0" data-pos="0"></div>
+          <div class="seat pos-1" data-pos="1"></div>
+          <div class="seat pos-2" data-pos="2"></div>
+          <div class="seat pos-3" data-pos="3"></div>
+          <div class="seat pos-4" data-pos="4"></div>
+          <div class="seat pos-5" data-pos="5"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Controls Dock -->
+    <footer class="bottom-dock">
+      <!-- Info & Reactions Strip -->
+      <div class="reactions-strip">
+        <div class="my-hand-pill">
+          <span class="hand-pill-label">ไพ่ของคุณ:</span>
+          <strong id="my-hand-rank">-</strong>
+        </div>
+
+        <div class="social-bar">
+          <div class="emoji-bar" aria-label="ส่งอีโมจิกวนเพื่อน">
+            <button class="emoji-btn" data-emoji="😂" title="ขำ">😂</button>
+            <button class="emoji-btn" data-emoji="🤡" title="ตัวตลก">🤡</button>
+            <button class="emoji-btn" data-emoji="😱" title="ช็อก">😱</button>
+            <button class="emoji-btn" data-emoji="😎" title="เท่">😎</button>
+            <button class="emoji-btn" data-emoji="🔥" title="เดือด">🔥</button>
+            <button class="emoji-btn" data-emoji="💸" title="เงินปลิว">💸</button>
+            <button class="emoji-btn" data-emoji="😡" title="หัวร้อน">😡</button>
+          </div>
+          <div class="quickchat-bar" aria-label="ข้อความด่วนกวนเพื่อน">
+            <button class="quickchat-btn" data-text="หมอบเถอะเพื่อน">หมอบเถอะเพื่อน</button>
+            <button class="quickchat-btn" data-text="กล้าก็เกมา">กล้าก็เกมา</button>
+            <button class="quickchat-btn" data-text="ลักไก่ชัวร์!">ลักไก่ชัวร์!</button>
+            <button class="quickchat-btn" data-text="หมดตัวแล้วจ้า">หมดตัวแล้วจ้า</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Turn Action Panel -->
+      <div class="action-panel">
+        <div id="turn-wait-bar" class="turn-wait-bar">
+          รอตาของผู้เล่นอื่น...
+        </div>
+
+        <div id="turn-controls" class="turn-controls hidden">
+          <div class="bet-slider-row" id="bet-slider-row">
+            <div class="quick-bet-btns">
+              <button type="button" class="qbet-btn" data-preset="min">Min</button>
+              <button type="button" class="qbet-btn" data-preset="half">½ Pot</button>
+              <button type="button" class="qbet-btn" data-preset="pot">Pot</button>
+            </div>
+            <input type="range" id="bet-slider" min="20" max="1000" step="10" value="20" />
+            <div class="bet-amount-readout">
+              <input type="number" id="bet-input" min="20" max="1000" step="10" value="20" />
+            </div>
+          </div>
+
+          <div class="action-buttons-row">
+            <button id="btn-fold" class="btn btn-fold">หมอบ (Fold)</button>
+            <button id="btn-check-call" class="btn btn-call">เช็ค (Check)</button>
+            <button id="btn-bet-raise" class="btn btn-raise">เก (Bet 20)</button>
+            <button id="btn-allin" class="btn btn-allin">All-in</button>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </section>
+
+  <!-- =========================================================
+       COLLAPSIBLE REAL-TIME CHAT DRAWER
+       ========================================================= -->
+  <aside id="chat-drawer" class="chat-drawer" aria-hidden="true">
+    <div class="chat-header">
+      <h3>💬 แชทในห้อง</h3>
+      <button id="btn-close-chat" class="btn-icon" aria-label="ปิดแชท">✕</button>
+    </div>
+
+    <div id="chat-messages" class="chat-messages">
+      <div class="chat-empty">ยังไม่มีข้อความ ทักทายเพื่อนในห้องได้เลย!</div>
+    </div>
+
+    <form id="chat-form" class="chat-form" autocomplete="off">
+      <input
+        type="text"
+        id="chat-input"
+        placeholder="พิมพ์ข้อความ..."
+        maxlength="200"
+      />
+      <button type="submit" class="btn btn-primary btn-sm">ส่ง</button>
+    </form>
+  </aside>
+  <div id="chat-backdrop" class="chat-backdrop hidden"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
